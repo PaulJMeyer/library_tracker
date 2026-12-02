@@ -67,6 +67,30 @@ class AvailabilitySnapshot(TypedDict):
     due_date: str | None
 
 
+class DailyCopyStatus(TypedDict):
+    """Last known status of one copy on one day (UTC)."""
+
+    title: str
+    media_number: str
+    branch: str
+    day: str
+    status: str
+
+
+class LoanStatistic(TypedDict):
+    """Loan quota of one Merkliste title, computed from the daily snapshots."""
+
+    title: str
+    copies: int
+    days: int
+    # Share of observed copy-days on which a copy was loaned or ordered.
+    loan_quota: float
+    # Share of observed days on which no copy could be borrowed or ordered.
+    unavailable_quota: float
+    last_day: str
+    available_on_last_day: bool
+
+
 class ReadoListEntry(TypedDict):
     isbn13: str
     reado_url: str

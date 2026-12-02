@@ -23,6 +23,7 @@ The project started as an authenticated scraper for the library's personal wish 
 - classify titles as `ausleihbar` (free copy in the Zentralbibliothek), `bestellbar` (free copy in another branch that can be ordered; prison library, reference-only copies and e-books of the Online-Zweigstelle excluded), `entliehen`, `bestellt` or `unbekannt`
 - read current loans from the account page
 - store copy metadata and availability snapshots in SQLite
+- compute the loan quota per Merkliste title from the daily snapshots (`loan-stats`)
 - search the catalog by ISBN, incrementally across runs (every searched ISBN is stored)
 - add every catalog edition of a wishlist book to the library Merkliste (free "in die Merkliste" link only; the same catalog record is recognized by its copy numbers and added only once; e-book-only records are never added)
 
@@ -80,6 +81,10 @@ python -m library_tracker telegram-test
 # Availability history for one physical copy
 python -m library_tracker history <media_number>
 
+# Loan quota per Merkliste title (from the stored daily snapshots, highest first)
+python -m library_tracker loan-stats
+python -m library_tracker loan-stats --top 10 --min-days 14
+
 # READO
 python -m library_tracker reado-wishlist
 python -m library_tracker reado-sync
@@ -112,6 +117,8 @@ python -m library_tracker status
 
 `library-match` checks one active READO wishlist entry and stops at the first catalog hit among its prioritized ISBN candidates. `match-books` works through all active wishlist books, stores every searched ISBN in `catalog_searches` and continues with the next ISBNs on the following run, so books with many editions are covered over several runs. It does not stop at the first hit: every edition found in the catalog is stored in `catalog_editions`. ISBNs without a hit are searched again after 30 days, found ISBNs never. `merkliste-add` puts every found edition on the Merkliste (English editions only if the catalog has no other edition of the book), skips catalog records that are already on the Merkliste (same copy number; title comparison if the catalog shows no copies) and retries failed additions on the next run. If the hit is an alternative edition (not the exact READO ISBN) and a single volume of a multi-volume edition ("Band 3", "Bd. 2", "Vol. 1"), it is not added but reported for manual review. Fully loaned Merkliste entries are no longer removed automatically. Records whose copies are all e-books of the Online-Zweigstelle are not added either (status `ebook`). `merkliste-cleanup` removes e-book-only entries and books, with all their editions, that are on a finished READO list (TBR, reading, completed, abandoned) and not on a wishlist; each book is checked once (state in `merkliste_removals`). Entries that belong to a book still on a wishlist are kept, and a book that comes back to a wishlist is added again. Titles are compared with a strict key (series part kept, subtitle after ':' and leading article dropped), copy numbers first wherever known.
 
+`loan-stats` reads only stored snapshots (no network). Every `scrape`/`sync` run stores the status of each copy on the Merkliste; per copy and day (UTC) only the last snapshot counts, so extra manual runs do not skew the result. Reference-only copies, the prison library, e-books and copies with status `unbekannt` are ignored. For each title it shows the **loan quota** (share of observed copy-days on which a copy was loaned or ordered), the share of days on which **no** copy was free, the number of observed days and copies, and whether a copy was free on the last observed day. A high loan quota combined with a free copy today is what the planned "seltene Chance" marker will look for. The quota becomes meaningful after a few weeks of daily runs; use `--min-days` to hide titles with little data.
+
 
 ## Architecture
 
@@ -126,6 +133,7 @@ services/
  ├── metadata
  ├── library_matching
  ├── merkliste_cleanup
+ ├── loan_statistics
  └── sync (full pipeline)
  ↓
 clients/                    repositories/

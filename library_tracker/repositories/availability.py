@@ -5,7 +5,7 @@ import sqlite3
 from collections.abc import Iterable
 from typing import cast
 
-from library_tracker.models import AvailabilitySnapshot, Item
+from library_tracker.models import AvailabilitySnapshot, DailyCopyStatus, Item
 
 SnapshotRow = tuple[str, str, str, str, str | None]
 
@@ -99,3 +99,37 @@ def get_latest_snapshot(
         (media_number,),
     ).fetchone()
     return _snapshot(cast(SnapshotRow, row)) if row is not None else None
+
+
+def get_daily_copy_statuses(connection: sqlite3.Connection) -> list[DailyCopyStatus]:
+    """The last snapshot per copy and day (UTC), so extra manual runs on one day
+    do not weigh more than the daily run."""
+    rows = connection.execute(
+        """
+        SELECT copies.title, ranked.media_number, copies.branch, ranked.day, ranked.status
+        FROM (
+            SELECT
+                media_number,
+                substr(checked_at, 1, 10) AS day,
+                status,
+                ROW_NUMBER() OVER (
+                    PARTITION BY media_number, substr(checked_at, 1, 10)
+                    ORDER BY checked_at DESC, id DESC
+                ) AS position
+            FROM availability_snapshots
+        ) AS ranked
+        JOIN copies ON copies.media_number = ranked.media_number
+        WHERE ranked.position = 1
+        ORDER BY copies.title, ranked.day, ranked.media_number
+        """
+    ).fetchall()
+    return [
+        {
+            "title": str(row[0]),
+            "media_number": str(row[1]),
+            "branch": str(row[2]),
+            "day": str(row[3]),
+            "status": str(row[4]),
+        }
+        for row in rows
+    ]
