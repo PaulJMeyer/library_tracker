@@ -57,7 +57,7 @@ can only send messages so far. Planned approach: a small serverless function
 - [ ] "seltene Chance" ⭐: mark titles that are usually loaned but available today
   (loan quota per title from the daily availability snapshots)
 - [x] show the same work only once in the Telegram message when several editions are on the Merkliste (also in "Neu auf der Merkliste")
-- [ ] loan reminders: titles due in the next 3 days (loans are already read from the account page)
+- [x] loan reminders: loans due in the next 3 days (and overdue ones) at the top of the Telegram message ("Bald zurückgeben"); while something is due the message is sent every day
 
 ### P1 — Availability statistics
 
