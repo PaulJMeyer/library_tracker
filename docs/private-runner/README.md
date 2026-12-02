@@ -51,8 +51,10 @@ uploaded anyway, so the catalog search progress is kept.
 
 The daily run sends one message with two sections:
 
-- **Ausleihbar in der Zentralbibliothek**: a copy is available in the central library (with its shelf location)
-- **Bestellbar aus anderen Zweigstellen**: no copy is free in the central library, but one is in another branch (with branch names)
+- **Ausleihbar in der Zentralbibliothek**: a copy is available in the central library (with its shelf location and page count)
+- **Bestellbar aus anderen Zweigstellen**: no copy is free in the central library, but one is in another branch (with branch names and page count; the prison library, reference-only copies and e-books do not count)
+
+Each book is listed once, even if several editions are on the Merkliste. If `READO_SECOND_WISHLIST_URL` is set, the titles of the second wishlist follow in their own section.
 
 Titles added to the Merkliste in this run are listed under **Neu auf der Merkliste**, removed ones under **Von der Merkliste entfernt**. Alternative editions that are a single volume of a multi-volume edition are not added; they appear once under **Bitte prüfen**. Fully loaned titles stay on the Merkliste and are simply not shown.
 

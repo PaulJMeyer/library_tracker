@@ -60,8 +60,9 @@ READO lists (one step per list)
 → read Merkliste
 → remove e-book entries and finished books
 → add every found edition of a wishlist book (only "in die Merkliste"; same catalog record by copy number only once)
-→ fresh-session re-read
-→ Telegram overview
+→ fresh-session re-read (only after changes)
+→ assign titles to the second wishlist (if configured)
+→ Telegram overview (only if changed or with warnings; each book once, page counts)
 ```
 
 Failing steps become warnings; the remaining steps still run. See `ROADMAP.md` for planned features.
