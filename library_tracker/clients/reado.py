@@ -18,6 +18,17 @@ BROWSER_USER_AGENT = (
 BOOK_LINK_TIMEOUT_MS = 45_000
 
 BOOK_PATH_PATTERN = re.compile(r"^/(?:de|en)/book/[^/?#]+/(?P<isbn>97[89]\d{10})/?$")
+# What READO shows on a list without books. Only a page that loaded normally and
+# says so counts as empty; anything else stays an error, because an empty list
+# ends every membership of that list in the database.
+EMPTY_LIST_PATTERN = re.compile(
+    r"\b(?:noch\s+)?keine\s+b(?:ü|ue)cher\b"
+    r"|\bliste\s+ist\s+(?:noch\s+)?leer\b"
+    r"|(?<![\d.,])\b0\s+(?:b(?:ü|ue)cher|books)\b"
+    r"|\bno\s+books\b"
+    r"|\blist\s+is\s+(?:still\s+)?empty\b",
+    re.IGNORECASE,
+)
 
 
 class ReadoError(RuntimeError):
@@ -69,6 +80,24 @@ def _describe_url(url: str) -> str:
     return f"Pfad {parsed.path!r}, Parameter {names}"
 
 
+def looks_like_empty_list(
+    configured_url: str, final_url: str, status: int | None, body_text: str
+) -> bool:
+    """True only for a list page that loaded without a redirect and says it has no books."""
+    if status is None or not 200 <= status < 300:
+        return False
+    if urlparse(final_url).path.rstrip("/") != urlparse(configured_url).path.rstrip("/"):
+        return False
+    return EMPTY_LIST_PATTERN.search(" ".join(body_text.split())) is not None
+
+
+def _page_text(page: Page) -> str:
+    try:
+        return page.inner_text("body")
+    except Exception:  # noqa: BLE001 - a page without text is not an empty list
+        return ""
+
+
 def _describe_page(page: Page, status: int | None) -> str:
     """Short diagnosis for the log: HTTP status, final path and page title."""
     try:
@@ -87,6 +116,11 @@ def read_list(
     stable_rounds: int = 4,
     scroll_wait_ms: int = 700,
 ) -> list[ReadoListEntry]:
+    """Book entries of a public READO list.
+
+    Returns an empty list only when READO itself says the list has no books;
+    a page that did not load (no book links, redirect, error status) raises ReadoError.
+    """
     parsed = urlparse(list_url)
     if parsed.scheme != "https" or parsed.netloc not in {"reado.app", "www.reado.app"}:
         raise ReadoError(f"Expected a public https://reado.app/... list URL, got host {parsed.netloc!r}.")
@@ -103,6 +137,9 @@ def read_list(
             try:
                 page.wait_for_selector('a[href*="/book/"]', timeout=BOOK_LINK_TIMEOUT_MS)
             except PlaywrightTimeoutError as exc:
+                status = response.status if response else None
+                if looks_like_empty_list(list_url, page.url, status, _page_text(page)):
+                    return []
                 raise ReadoError(
                     "No book links appeared on the READO list "
                     f"(configured: {_describe_url(list_url)}; "

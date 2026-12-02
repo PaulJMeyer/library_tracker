@@ -1,7 +1,7 @@
 import sqlite3
 from unittest.mock import Mock, patch
 
-from library_tracker.clients.library import LibraryClient
+from library_tracker.clients.library import LibraryClient, LibraryClientError
 from library_tracker.models import Item, MemorizePage
 from library_tracker.services.library_matching import match_wishlist_book, search_catalog
 from library_tracker.services.library_scrape import scrape_library
@@ -179,14 +179,24 @@ def test_lookup_dnb_editions_combines_isbn_and_title_search(tmp_path) -> None:  
     client.find_german_print_editions.assert_called_once_with("Beispielroman", ["Muster, Erika"])
 
 
+def one_book_lists(*, headless: bool, list_types: tuple[str, ...]) -> tuple[dict, dict]:
+    """Stand-in for sync_lists: every list has one book and nothing changed."""
+    entry = {"isbn13": "9780000000001", "reado_url": "https://reado.app/de/book/a/9780000000001"}
+    return (
+        {list_type: [entry] for list_type in list_types},
+        {list_type: {"new_entries": [], "removed_isbns": []} for list_type in list_types},
+    )
+
+
 def test_run_sync_continues_after_failed_steps() -> None:
     from library_tracker.clients.dnb import DnbError
     from library_tracker.clients.reado import ReadoError
     from library_tracker.services import sync
 
-    def fake_sync_lists(*, headless: bool, list_types: tuple[str, ...]) -> None:
+    def fake_sync_lists(*, headless: bool, list_types: tuple[str, ...]) -> tuple[dict, dict]:
         if list_types == ("abandoned",):
             raise ReadoError("No book links appeared on the READO list.")
+        return one_book_lists(headless=headless, list_types=list_types)
 
     scrape_result = {
         "total_entries": 2,
@@ -275,7 +285,7 @@ def test_run_sync_assigns_second_wishlist_titles() -> None:
         patch.object(
             sync, "configured_reado_list_types", return_value=("wishlist", "second_wishlist")
         ),
-        patch.object(sync, "sync_lists") as reado,
+        patch.object(sync, "sync_lists", side_effect=one_book_lists) as reado,
         patch.object(sync, "resolve_openlibrary"),
         patch.object(sync, "resolve_googlebooks"),
         patch.object(sync, "link_googlebooks_titles"),
@@ -299,6 +309,56 @@ def test_run_sync_assigns_second_wishlist_titles() -> None:
     assert report.warnings == []
 
 
+def _run_sync_with_lists(sync_lists: object) -> object:
+    from library_tracker.services import sync
+
+    with (
+        patch.object(sync, "configured_reado_list_types", return_value=("wishlist", "abandoned")),
+        patch.object(sync, "sync_lists", side_effect=sync_lists),
+        patch.object(sync, "resolve_openlibrary"),
+        patch.object(sync, "resolve_googlebooks"),
+        patch.object(sync, "link_googlebooks_titles"),
+        patch.object(sync, "sync_openlibrary_editions"),
+        patch.object(sync, "lookup_dnb_editions"),
+        patch.object(sync, "log"),
+    ):
+        # No library login: the run stops after the READO and metadata steps.
+        return sync.run_sync(fresh_login=Mock(), client=None, log=lambda _: None)
+
+
+def test_run_sync_accepts_an_empty_reado_list() -> None:
+    from library_tracker.services import sync
+
+    def empty_abandoned(*, headless: bool, list_types: tuple[str, ...]) -> tuple[dict, dict]:
+        if list_types == ("abandoned",):
+            return {"abandoned": []}, {"abandoned": {"new_entries": [], "removed_isbns": []}}
+        return one_book_lists(headless=headless, list_types=list_types)
+
+    with patch.object(sync.LibraryClient, "login", side_effect=LibraryClientError("offline")):
+        report = _run_sync_with_lists(empty_abandoned)
+
+    assert isinstance(report, sync.SyncReport)
+    assert report.warnings == ["Bibliothek-Login fehlgeschlagen"]
+
+
+def test_run_sync_warns_once_when_a_list_lost_all_books() -> None:
+    from library_tracker.services import sync
+
+    def emptied_wishlist(*, headless: bool, list_types: tuple[str, ...]) -> tuple[dict, dict]:
+        if list_types == ("wishlist",):
+            return {"wishlist": []}, {"wishlist": {"new_entries": [], "removed_isbns": ["1", "2"]}}
+        return one_book_lists(headless=headless, list_types=list_types)
+
+    with patch.object(sync.LibraryClient, "login", side_effect=LibraryClientError("offline")):
+        report = _run_sync_with_lists(emptied_wishlist)
+
+    assert isinstance(report, sync.SyncReport)
+    assert report.warnings == [
+        "READO-Liste Wunschliste ist jetzt leer (vorher 2 Bücher)",
+        "Bibliothek-Login fehlgeschlagen",
+    ]
+
+
 def test_run_sync_keeps_first_read_when_reread_is_incomplete() -> None:
     from library_tracker.services import sync
 
@@ -308,7 +368,7 @@ def test_run_sync_keeps_first_read_when_reread_is_incomplete() -> None:
     fresh = Mock(spec=LibraryClient)
     with (
         patch.object(sync, "configured_reado_list_types", return_value=("wishlist",)),
-        patch.object(sync, "sync_lists"),
+        patch.object(sync, "sync_lists", side_effect=one_book_lists),
         patch.object(sync, "resolve_openlibrary"),
         patch.object(sync, "resolve_googlebooks"),
         patch.object(sync, "link_googlebooks_titles"),

@@ -33,3 +33,40 @@ def test_describe_url_hides_parameter_values() -> None:
     described = _describe_url("https://reado.app/de/lists/abc?source=profile&userId=secret")
     assert described == "Pfad '/de/lists/abc', Parameter ['source', 'userId']"
     assert "secret" not in described
+
+
+LIST_URL = "https://reado.app/de/lists/abc?source=profile&userId=x"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Abgebrochen\nDu hast noch keine Bücher in dieser Liste.",
+        "Abgebrochen · 0 Bücher",
+        "Diese Liste ist leer",
+        "This list is empty",
+        "No books yet",
+    ],
+)
+def test_empty_list_page_is_recognized(text: str) -> None:
+    from library_tracker.clients.reado import looks_like_empty_list
+
+    assert looks_like_empty_list(LIST_URL, "https://reado.app/de/lists/abc", 200, text)
+
+
+@pytest.mark.parametrize(
+    ("final_url", "status", "text"),
+    [
+        # Page loaded but shows neither books nor an empty-list message (slow or broken page).
+        ("https://reado.app/de/lists/abc", 200, "Abgebrochen"),
+        ("https://reado.app/de/lists/abc", 200, "Abgebrochen · 10 Bücher"),
+        # Redirect away from the list (missing userId, logged out) or an error page.
+        ("https://reado.app/de/_wishlist", 200, "Keine Bücher"),
+        ("https://reado.app/de/lists/abc", 404, "Keine Bücher"),
+        ("https://reado.app/de/lists/abc", None, "Keine Bücher"),
+    ],
+)
+def test_failed_list_page_is_not_empty(final_url: str, status: int | None, text: str) -> None:
+    from library_tracker.clients.reado import looks_like_empty_list
+
+    assert not looks_like_empty_list(LIST_URL, final_url, status, text)

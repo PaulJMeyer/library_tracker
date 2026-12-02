@@ -40,6 +40,8 @@ Public READO lists can be synchronized independently:
 
 List membership is stored separately from the bibliographic book cache, so moving a book between READO lists does not discard metadata that has already been resolved.
 
+A list counts as empty only when the page loaded normally (no redirect, HTTP 2xx) and READO says it has no books ("keine Bücher", "0 Bücher", "Liste ist leer", ...). Then all memberships of that list end, without a warning. A page that shows neither book links nor such a message stays an error: the list is left unchanged and the run reports a warning. If a list that had books is suddenly empty, the run reports this once as a warning.
+
 ### Bibliographic resolution
 
 - Open Library resolves READO ISBNs to works
@@ -105,7 +107,12 @@ python -m library_tracker merkliste-cleanup  # remove books on finished READO li
 
 # Diagnose: why do wishlist books (not) match? (reads stored state only)
 python -m library_tracker match-report
+
+# Database statistics: books per READO list, catalog matches, open ISBNs, last run
+python -m library_tracker status
 ```
+
+`status` only reads the local database and prints counts, no titles: active books per READO list, wishlist books with a catalog hit, ISBNs of wishlist books that were never searched in the catalog, and the last `sync` run (start, end, warnings; a run without an end did not finish), the last Merkliste read and the last Telegram message.
 
 
 `library-match` checks one active READO wishlist entry and stops at the first catalog hit among its prioritized ISBN candidates. `match-books` works through all active wishlist books, stores every searched ISBN in `catalog_searches` and continues with the next ISBNs on the following run, so books with many editions are covered over several runs. It does not stop at the first hit: every edition found in the catalog is stored in `catalog_editions`. ISBNs without a hit are searched again after 30 days, found ISBNs never. `merkliste-add` puts every found edition on the Merkliste (English editions only if the catalog has no other edition of the book), skips catalog records that are already on the Merkliste (same copy number; title comparison if the catalog shows no copies) and retries failed additions on the next run. If the hit is an alternative edition (not the exact READO ISBN) and a single volume of a multi-volume edition ("Band 3", "Bd. 2", "Vol. 1"), it is not added but reported for manual review. Fully loaned Merkliste entries are no longer removed automatically. Records whose copies are all e-books of the Online-Zweigstelle are not added either (status `ebook`). `merkliste-cleanup` removes e-book-only entries and books, with all their editions, that are on a finished READO list (TBR, reading, completed, abandoned) and not on a wishlist; each book is checked once (state in `merkliste_removals`). Entries that belong to a book still on a wishlist are kept, and a book that comes back to a wishlist is added again. Titles are compared with a strict key (series part kept, subtitle after ':' and leading article dropped), copy numbers first wherever known.

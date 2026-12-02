@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 from library_tracker.clients.dnb import DnbError
 from library_tracker.clients.googlebooks import GoogleBooksError
@@ -19,6 +20,7 @@ from library_tracker.config import (
 from library_tracker.database import open_database
 from library_tracker.models import ReadoListType
 from library_tracker.output import (
+    format_database_status,
     format_history_line,
     format_loan_statistics,
     format_match_report,
@@ -26,6 +28,7 @@ from library_tracker.output import (
     print_scrape_result,
 )
 from library_tracker.repositories.availability import get_copy_history
+from library_tracker.repositories.status import finish_sync_run, get_database_status, start_sync_run
 from library_tracker.repositories.telegram_overviews import (
     get_last_fingerprint,
     overview_fingerprint,
@@ -68,6 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Send the available/orderable overview via Telegram.",
     )
     commands.add_parser("telegram-test", help="Send a Telegram test message.")
+    commands.add_parser("status", help="Show database statistics and the last sync run.")
 
     history = commands.add_parser("history", help="Show stored history for one copy.")
     history.add_argument("media_number")
@@ -300,9 +304,23 @@ def _send_overview_if_changed(client: TelegramClient, message: str, *, always: b
     return True
 
 
+def _timestamp() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _run_status() -> int:
+    with open_database() as connection:
+        print(format_database_status(get_database_status(connection)))
+    return 0
+
+
 def _run_sync(*, telegram: bool, always: bool = False) -> int:
     client = _telegram_client() if telegram else None
+    with open_database() as connection:
+        run_id = start_sync_run(connection, _timestamp())
     report = run_sync()
+    with open_database() as connection:
+        finish_sync_run(connection, run_id, _timestamp(), report.warnings)
     if report.scrape is not None:
         print_scrape_result(report.scrape)
     if report.added_titles:
@@ -411,6 +429,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_scrape(telegram=bool(getattr(args, "telegram", False)))
         if args.command == "telegram-test":
             return _run_telegram_test()
+        if args.command == "status":
+            return _run_status()
         if args.command == "history":
             return _run_history(str(args.media_number))
         if args.command == "loan-stats":

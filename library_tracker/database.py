@@ -192,6 +192,14 @@ CREATE TABLE IF NOT EXISTS openlibrary_edition_syncs (
     FOREIGN KEY (work_key) REFERENCES openlibrary_works(work_key) ON DELETE CASCADE
 );
 
+-- One row per daily `sync`; finished_at stays empty when the run crashed.
+CREATE TABLE IF NOT EXISTS sync_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    warnings TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS telegram_overviews (
     chat_id TEXT PRIMARY KEY,
     fingerprint TEXT NOT NULL,

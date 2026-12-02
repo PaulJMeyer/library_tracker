@@ -5,11 +5,13 @@ import html
 import re
 from pathlib import Path
 
+from library_tracker.config import READO_LIST_LABELS
 from library_tracker.titles import merkliste_title_key, strip_sort_markers
 from library_tracker.parsers.library import is_lendable_location, is_orderable
 from library_tracker.models import (
     AvailabilitySnapshot,
     Copy,
+    DatabaseStatus,
     Item,
     Loan,
     LoanStatistic,
@@ -313,6 +315,44 @@ def format_match_report(rows: list[MatchReportRow]) -> str:
     return "\n".join(lines)
 
 
+def _local_time(timestamp: str | None) -> str:
+    """ISO timestamp (stored in UTC) in the computer's local time, or "nie"."""
+    if not timestamp:
+        return "nie"
+    return datetime.datetime.fromisoformat(timestamp).astimezone().strftime("%d.%m.%Y %H:%M")
+
+
+def format_database_status(status: DatabaseStatus) -> str:
+    lines = ["READO-Listen (aktive Bücher):"]
+    if status["lists"]:
+        for list_type, count in status["lists"].items():
+            label = READO_LIST_LABELS.get(list_type, list_type)  # type: ignore[call-overload]
+            lines.append(f"  {label}: {count}")
+    else:
+        lines.append("  noch keine Liste gelesen")
+    lines += [
+        "",
+        f"Wunschlisten: {status['wishlist_books']} Bücher",
+        f"  im Katalog gefunden: {status['matched_books']} ({status['catalog_editions']} Ausgaben)",
+        f"  noch offene ISBNs: {status['open_isbns']} bei {status['books_with_open_isbns']} Büchern",
+        f"Katalogsuche: {status['searched_isbns']} ISBNs gesucht, {status['catalog_hits']} Treffer",
+        "",
+    ]
+    run = status["last_run"]
+    if run is None:
+        lines.append("Letzter Lauf: nie")
+    elif run["finished_at"] is None:
+        lines.append(f"Letzter Lauf: {_local_time(run['started_at'])}, nicht zu Ende gelaufen")
+    else:
+        result = f"{len(run['warnings'])} Warnung(en)" if run["warnings"] else "ohne Warnungen"
+        lines.append(f"Letzter Lauf: {_local_time(run['started_at'])} bis {_local_time(run['finished_at'])}, {result}")
+        lines += [f"  - {warning}" for warning in run["warnings"]]
+    lines.append(f"Merkliste zuletzt gelesen: {_local_time(status['merkliste_checked_at'])}")
+    lines.append(f"Telegram zuletzt gesendet: {_local_time(status['telegram_sent_at'])}")
+    
+    return "\n".join(lines)
+  
+  
 def format_loan_statistics(statistics: list[LoanStatistic], *, top: int | None = None) -> str:
     if not statistics:
         return "Noch keine Verfügbarkeitsdaten (erst nach dem ersten Lauf von scrape/sync)."

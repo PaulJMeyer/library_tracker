@@ -184,3 +184,26 @@ class ScrapeResult(TypedDict):
     entries: list[MerklisteEntry]
     items: list[Item]
     loans: list[Loan]
+
+
+class SyncRun(TypedDict):
+    started_at: str
+    # None: the run did not finish (crash or cancelled job).
+    finished_at: str | None
+    warnings: list[str]
+
+
+class DatabaseStatus(TypedDict):
+    # Active books per configured READO list.
+    lists: dict[str, int]
+    wishlist_books: int
+    matched_books: int
+    catalog_editions: int
+    searched_isbns: int
+    catalog_hits: int
+    # Known ISBNs of wishlist books that were never searched in the catalog.
+    open_isbns: int
+    books_with_open_isbns: int
+    merkliste_checked_at: str | None
+    telegram_sent_at: str | None
+    last_run: SyncRun | None

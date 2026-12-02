@@ -70,8 +70,13 @@ class SyncReport:
             return None
 
 
-def _sync_list(list_type: ReadoListType) -> None:
-    sync_lists(headless=True, list_types=(list_type,))
+def _sync_list(list_type: ReadoListType) -> int | None:
+    """Sync one READO list. Returns how many books left it when it is now empty."""
+    entries, results = sync_lists(headless=True, list_types=(list_type,))
+    if entries[list_type]:
+        return None
+    log(f"   Liste ist leer ({len(results[list_type]['removed_isbns'])} Bücher entfernt)")
+    return len(results[list_type]["removed_isbns"])
 
 
 def _wishlist_titles() -> tuple[list[str], list[str]]:
@@ -98,10 +103,15 @@ def run_sync(
 ) -> SyncReport:
     report = SyncReport()
 
-    # Each list on its own: one failing list (for example an empty one) must not
+    # Each list on its own: one list that fails to load must not
     # keep the others from being updated.
     for list_type in configured_reado_list_types():
-        report.step(f"READO-Liste {READO_LIST_LABELS[list_type]}", partial(_sync_list, list_type))
+        label = READO_LIST_LABELS[list_type]
+        emptied = report.step(f"READO-Liste {label}", partial(_sync_list, list_type))
+        if emptied:
+            # A list that really is empty is fine, but one that just lost all its
+            # books is worth a look (once: the next run starts from the empty list).
+            report.warnings.append(f"READO-Liste {label} ist jetzt leer (vorher {emptied} Bücher)")
     report.step("Open Library", resolve_openlibrary)
     report.step("Google Books", resolve_googlebooks)
     report.step("Titelsuche Open Library", link_googlebooks_titles)
