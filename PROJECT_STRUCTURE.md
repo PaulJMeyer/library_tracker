@@ -44,6 +44,7 @@ library_tracker/
 │       ├── metadata.py
 │       ├── library_matching.py
 │       ├── merkliste_cleanup.py
+│       ├── loan_statistics.py
 │       └── sync.py
 ├── tests/
 │   ├── conftest.py
@@ -59,6 +60,7 @@ library_tracker/
 │   ├── test_merkliste_cleanup.py
 │   ├── test_merkliste_sync.py
 │   ├── test_library_parsers.py
+│   ├── test_loan_statistics.py
 │   ├── test_openlibrary.py
 │   ├── test_output.py
 │   ├── test_reado.py
@@ -240,6 +242,7 @@ Parsing functions are deterministic and do not issue network requests.
 - store availability snapshots
 - query complete copy history
 - query latest snapshot
+- query the last status per copy and day (input for the loan quota)
 
 ### `repositories/reado.py`
 
@@ -310,6 +313,10 @@ Orchestrates cached external metadata work:
 ### `services/merkliste_cleanup.py`
 
 Removes e-book-only entries (online branch) from the Merkliste, and books that are on a finished READO list (TBR, reading, completed, abandoned) and not on the wishlist from the Merkliste. It removes every edition: Merkliste entries matching a stored catalog title or copy number of any found edition, otherwise it uses one catalog search per book (30 per run). Each book is checked once (`merkliste_removals`); failed removals are retried, and a book that returns to a wishlist is put on the Merkliste again and can be removed again later. Entries that belong to a book still on a wishlist are never removed.
+
+### `services/loan_statistics.py`
+
+Computes the loan quota per Merkliste title from the daily copy statuses (`loan-stats`): share of copy-days loaned or ordered, share of days without any free copy, observed days/copies and whether a copy was free on the last observed day. Only lendable copies with a known status count (same location rules as "bestellbar"). Sorted highest quota first; basis for the planned "seltene Chance" marker and a `/top X` Telegram command.
 
 ### `services/sync.py`
 
