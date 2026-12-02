@@ -1,0 +1,19 @@
+# Optional: deploy from a computer with `npx wrangler deploy`.
+# The Worker can also be created in the Cloudflare dashboard by pasting worker.js
+# (see README.md); then set the same cron triggers and variables there.
+name = "library-tracker"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[triggers]
+# UTC. Two triggers so the daily run starts at DAILY_HOUR:17 Berlin time in summer and winter.
+crons = ["17 1 * * *", "17 2 * * *"]
+
+[vars]
+GITHUB_REPO = ""        # owner/name of the PRIVATE runner repository
+GITHUB_BRANCH = "main"  # default branch of the runner repository
+TELEGRAM_CHAT_ID = ""
+DAILY_HOUR = "3"
+
+# Secrets, set with `npx wrangler secret put <NAME>`:
+#   GITHUB_TOKEN, TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET

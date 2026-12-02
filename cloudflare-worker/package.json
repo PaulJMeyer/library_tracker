@@ -1,0 +1,10 @@
+{
+  "name": "library-tracker-worker",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker: punctual daily start and Telegram commands for library-tracker",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "deploy": "npx wrangler deploy"
+  }
+}

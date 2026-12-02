@@ -84,6 +84,7 @@ python -m library_tracker history <media_number>
 # Loan quota per Merkliste title (from the stored daily snapshots, highest first)
 python -m library_tracker loan-stats
 python -m library_tracker loan-stats --top 10 --min-days 14
+python -m library_tracker loan-stats --top 10 --telegram   # answer to the bot command /top 10
 
 # READO
 python -m library_tracker reado-wishlist
@@ -110,9 +111,12 @@ python -m library_tracker match-report
 
 # Database statistics: books per READO list, catalog matches, open ISBNs, last run
 python -m library_tracker status
+python -m library_tracker status --telegram   # answer to the bot command /status
 ```
 
 `status` only reads the local database and prints counts, no titles: active books per READO list, wishlist books with a catalog hit, ISBNs of wishlist books that were never searched in the catalog, and the last `sync` run (start, end, warnings; a run without an end did not finish), the last Merkliste read and the last Telegram message.
+
+With `--telegram`, `status` and `loan-stats` send their result as a compact Telegram message instead of printing it (`loan-stats` then shows 10 titles by default, at most 50). These are the answers to the bot commands `/status` and `/top`.
 
 
 `library-match` checks one active READO wishlist entry and stops at the first catalog hit among its prioritized ISBN candidates. `match-books` works through all active wishlist books, stores every searched ISBN in `catalog_searches` and continues with the next ISBNs on the following run, so books with many editions are covered over several runs. It does not stop at the first hit: every edition found in the catalog is stored in `catalog_editions`. ISBNs without a hit are searched again after 30 days, found ISBNs never. `merkliste-add` puts every found edition on the Merkliste (English editions only if the catalog has no other edition of the book), skips catalog records that are already on the Merkliste (same copy number; title comparison if the catalog shows no copies) and retries failed additions on the next run. If the hit is an alternative edition (not the exact READO ISBN) and a single volume of a multi-volume edition ("Band 3", "Bd. 2", "Vol. 1"), it is not added but reported for manual review. Fully loaned Merkliste entries are no longer removed automatically. Records whose copies are all e-books of the Online-Zweigstelle are not added either (status `ebook`). `merkliste-cleanup` removes e-book-only entries and books, with all their editions, that are on a finished READO list (TBR, reading, completed, abandoned) and not on a wishlist; each book is checked once (state in `merkliste_removals`). Entries that belong to a book still on a wishlist are kept, and a book that comes back to a wishlist is added again. Titles are compared with a strict key (series part kept, subtitle after ':' and leading article dropped), copy numbers first wherever known.
@@ -194,15 +198,18 @@ TELEGRAM_CHAT_ID=...
 ```bash
 mypy
 python -m pytest --cov=library_tracker --cov-report=term-missing -v
+(cd cloudflare-worker && npm test)   # Cloudflare Worker, Node.js 22, no dependencies
 ```
 
 The refactored test suite favors focused behavioral tests over maintaining a specific coverage percentage.
 
 ## Automation
 
-The public repository only runs CI (`mypy` and `pytest`) on pushes and pull requests.
+The public repository only runs CI (`mypy`, `pytest` and the Worker tests) on pushes and pull requests.
 
 Scheduled runs that use personal credentials or produce personal data (library scrape, SQLite database, results overview) run in a separate private repository, so logs and artifacts are never public. See [docs/private-runner](docs/private-runner/README.md) for the workflow template and setup.
+
+A small Cloudflare Worker ([cloudflare-worker](cloudflare-worker/README.md), free tier, no personal data) starts the daily run on time at 03:17 Berlin time via `workflow_dispatch`, because GitHub's own schedule starts late or not at all on free accounts. It also receives Telegram bot commands (`/status`, `/top 10`, `/lauf`, `/hilfe`) from the configured chat only and starts a workflow in the private runner that answers in Telegram after about 1–2 minutes.
 
 The scheduled pipeline (`sync --telegram`) runs these steps once a day; every step is cached, so a normal run only does new work:
 

@@ -25,6 +25,11 @@ public.
    scheduled run and upload it once via a manual run, or simply let the
    first private run start with an empty database.
 5. Start the workflow once via *Actions → Daily library run → Run workflow*.
+6. For a punctual start and Telegram commands, also copy [`command.yml`](command.yml) to
+   `.github/workflows/command.yml` and set up the Cloudflare Worker as described in
+   [cloudflare-worker/README.md](../../cloudflare-worker/README.md). `daily.yml` has no
+   `schedule:` any more because the Worker starts it; without the Worker, enable the commented
+   `schedule:` block again.
 
 The workflow installs `library-tracker` from the public repository's
 `master` branch, so merged changes are picked up on the next run.
@@ -66,6 +71,15 @@ Setup:
 4. Locally, `library-tracker telegram-test` sends a test message using the same variables from `.env`.
 
 If sending fails or a step reports a warning, the workflow run is marked as failed, so GitHub notifies you by e-mail.
+
+### Bot commands
+
+With the Cloudflare Worker, the bot answers `/status`, `/top N` and `/lauf` (see
+[cloudflare-worker/README.md](../../cloudflare-worker/README.md)). The Worker starts
+`command.yml`, which installs library-tracker without Chromium, downloads the newest
+database artifact (read only, nothing is uploaded) and runs `library-tracker status --telegram`
+or `library-tracker loan-stats --telegram --top N`. If the workflow fails, it sends a short
+warning to the same chat.
 
 ## Rules for the public repository
 

@@ -6,9 +6,18 @@
 name: Daily library run
 
 on:
-  schedule:
-    - cron: "0 5 * * *"  # 06:00 Berlin (winter time)
+  # Started on time by the Cloudflare Worker (cloudflare-worker/ in the public
+  # repo) and by the Telegram command /lauf. GitHub's own schedule starts late
+  # or not at all on free accounts. Without the Worker, enable it again:
+  # schedule:
+  #   - cron: "17 2 * * *"  # 03:17 Berlin (winter time)
   workflow_dispatch:
+
+# A run started while another one is still busy waits instead of running twice
+# (e.g. /lauf shortly after the scheduled start).
+concurrency:
+  group: daily-library-run
+  cancel-in-progress: false
 
 permissions:
   contents: read

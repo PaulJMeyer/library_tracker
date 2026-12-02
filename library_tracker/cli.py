@@ -10,6 +10,7 @@ from library_tracker.clients.googlebooks import GoogleBooksError
 from library_tracker.clients.library import LibraryClient, LibraryClientError
 from library_tracker.clients.openlibrary import OpenLibraryError
 from library_tracker.clients.reado import ReadoError
+from library_tracker.bot_replies import DEFAULT_TOP, MAX_TOP, format_status_reply, format_top_reply
 from library_tracker.clients.telegram import TelegramClient, TelegramError
 from library_tracker.config import (
     ConfigurationError,
@@ -71,7 +72,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Send the available/orderable overview via Telegram.",
     )
     commands.add_parser("telegram-test", help="Send a Telegram test message.")
-    commands.add_parser("status", help="Show database statistics and the last sync run.")
+    status = commands.add_parser("status", help="Show database statistics and the last sync run.")
+    status.add_argument(
+        "--telegram", action="store_true", help="Send the statistics via Telegram (bot command /status)."
+    )
 
     history = commands.add_parser("history", help="Show stored history for one copy.")
     history.add_argument("media_number")
@@ -88,6 +92,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=1,
         help="Only titles observed on at least this many days (default: 1).",
+    )
+    loan_stats.add_argument(
+        "--telegram",
+        action="store_true",
+        help=f"Send the list via Telegram (bot command /top, default {DEFAULT_TOP} titles).",
     )
 
     for name, help_text in (
@@ -172,8 +181,14 @@ def _run_history(media_number: str) -> int:
     return 0
 
 
-def _run_loan_stats(*, top: int | None, min_days: int) -> int:
-    print(format_loan_statistics(get_loan_statistics(min_days=min_days), top=top))
+def _run_loan_stats(*, top: int | None, min_days: int, telegram: bool = False) -> int:
+    statistics = get_loan_statistics(min_days=min_days)
+    if telegram:
+        count = min(max(top or DEFAULT_TOP, 1), MAX_TOP)
+        _telegram_client().send_message(format_top_reply(statistics, top=count))
+        print("Telegram reply sent.")
+        return 0
+    print(format_loan_statistics(statistics, top=top))
     return 0
 
 
@@ -308,9 +323,14 @@ def _timestamp() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def _run_status() -> int:
+def _run_status(*, telegram: bool = False) -> int:
     with open_database() as connection:
-        print(format_database_status(get_database_status(connection)))
+        status = get_database_status(connection)
+    if telegram:
+        _telegram_client().send_message(format_status_reply(status))
+        print("Telegram reply sent.")
+        return 0
+    print(format_database_status(status))
     return 0
 
 
@@ -430,11 +450,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "telegram-test":
             return _run_telegram_test()
         if args.command == "status":
-            return _run_status()
+            return _run_status(telegram=bool(args.telegram))
         if args.command == "history":
             return _run_history(str(args.media_number))
         if args.command == "loan-stats":
-            return _run_loan_stats(top=args.top, min_days=int(args.min_days))
+            return _run_loan_stats(
+                top=args.top, min_days=int(args.min_days), telegram=bool(args.telegram)
+            )
         if args.command == "reado-wishlist":
             return _run_reado(headless=bool(args.headless), wishlist_only=True)
         if args.command == "reado-sync":

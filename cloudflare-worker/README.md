@@ -1,0 +1,89 @@
+# Cloudflare Worker: punctual start and Telegram commands
+
+GitHub starts scheduled workflows late or not at all on free accounts, and a
+Telegram bot that only sends cannot be asked anything. This small Worker
+(Cloudflare free tier, one file, no dependencies) fixes both:
+
+```text
+Cloudflare cron (03:17 Berlin) ──► workflow_dispatch daily.yml ──► sync --telegram
+Telegram /status, /top 10 ──► Worker ──► workflow_dispatch command.yml ──► answer in Telegram
+Telegram /lauf ──────────────► Worker ──► workflow_dispatch daily.yml
+```
+
+The Worker never sees personal data. It accepts messages only from the configured
+chat, checks Telegram's secret token header, and forwards a command name and a
+number to the **private** runner repository. The workflow there reads the newest
+database artifact and answers in Telegram after about 1–2 minutes.
+
+| Command | What happens |
+| --- | --- |
+| `/status` | `library-tracker status --telegram`: counts per list, matches, open ISBNs, last run |
+| `/top [N]` | `library-tracker loan-stats --telegram --top N`: the N most loaned Merkliste titles (default 10, at most 50) |
+| `/lauf` | starts the daily run now (waits if one is already running) |
+| `/hilfe` | list of commands (also for `/start` and any other text) |
+
+## Setup
+
+Everything can be done in a browser, also on a phone.
+
+### 1. GitHub token for the Worker
+
+GitHub → *Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token*
+
+- Repository access: **Only select repositories** → the private runner repository
+- Permissions → Repository permissions → **Actions: Read and write** (nothing else)
+- Copy the token (`github_pat_…`). Note the expiry date: when it expires, the Worker reports
+  "HTTP 401" in Telegram.
+
+### 2. Private runner repository
+
+- Add [`docs/private-runner/command.yml`](../docs/private-runner/command.yml) as `.github/workflows/command.yml`.
+- In `.github/workflows/daily.yml`, remove the `schedule:` block and add the `concurrency:` block from
+  [`docs/private-runner/daily.yml`](../docs/private-runner/daily.yml).
+  No new secrets: both workflows use the existing `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+
+### 3. Create the Worker
+
+Cloudflare dashboard (free account) → *Workers & Pages → Create → Worker* ("Hello World"),
+name `library-tracker` → *Deploy* → *Edit code* → replace everything with
+[`worker.js`](worker.js) → *Deploy*.
+
+### 4. Variables and secrets
+
+Worker → *Settings → Variables and Secrets → Add*:
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `GITHUB_REPO` | Text | `<owner>/<runner repo>` |
+| `GITHUB_BRANCH` | Text | default branch of the runner repo (only if not `main`) |
+| `TELEGRAM_CHAT_ID` | Text | same as the runner secret |
+| `GITHUB_TOKEN` | Secret | token from step 1 |
+| `TELEGRAM_BOT_TOKEN` | Secret | same as the runner secret |
+| `TELEGRAM_WEBHOOK_SECRET` | Secret | a new random string, 20–60 characters, only letters and digits |
+
+Optional: `DAILY_HOUR` (default `3`), `DAILY_WORKFLOW` (default `daily.yml`),
+`COMMAND_WORKFLOW` (default `command.yml`).
+
+### 5. Cron triggers
+
+Worker → *Settings → Trigger events → Add → Cron triggers*: add **`17 1 * * *`** and **`17 2 * * *`**.
+Cloudflare cron runs in UTC; the Worker starts the daily run only in the trigger that is
+`DAILY_HOUR`:17 in Berlin, so the start stays at 03:17 in summer and winter.
+For another minute, change `17` in both triggers; for another hour, change the hours and `DAILY_HOUR`.
+
+### 6. Connect Telegram
+
+Open `https://<worker>.<account>.workers.dev/setup?secret=<TELEGRAM_WEBHOOK_SECRET>` once.
+It registers the webhook (with the secret token) and the command menu, and should answer
+"✅ Webhook und Befehlsmenü eingerichtet". Then send `/status` to the bot.
+
+## Development
+
+```bash
+cd cloudflare-worker
+npm test                 # node --test, no dependencies
+npx wrangler deploy      # optional deploy from a computer, uses wrangler.toml
+```
+
+Errors are reported in Telegram: a failed dispatch (expired token, wrong repository) by the
+Worker, a failed command by the `command.yml` workflow.
