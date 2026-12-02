@@ -122,7 +122,28 @@ def run_sync(
     library = report.step("Bibliothek-Login", lambda: client or LibraryClient.login())
     if library is None:
         return report
+    run_library_steps(report, library, fresh_login=fresh_login, log=log)
+    if report.scrape is None:
+        return report
 
+    if "second_wishlist" in configured_reado_list_types():
+        titles = report.step("Zweite Wunschliste zuordnen", _wishlist_titles)
+        if titles is not None:
+            report.own_wishlist_titles, report.second_wishlist_titles = titles
+    return report
+
+
+def run_library_steps(
+    report: SyncReport,
+    library: LibraryClient,
+    *,
+    fresh_login: Callable[[], LibraryClient],
+    log: Callable[[str], None] = log,
+) -> None:
+    """Catalog search, Merkliste read, cleanup and additions with a logged-in library.
+
+    Fills `report`; `report.scrape` stays None when the Merkliste could not be read.
+    The demo mode runs these steps against an offline catalog."""
     summary = report.step("Katalogsuche", lambda: match_wishlist_books(library))
     if summary:
         log(
@@ -134,7 +155,7 @@ def run_sync(
 
     report.scrape = report.step("Merkliste lesen", lambda: scrape_library(library))
     if report.scrape is None:
-        return report
+        return
 
     # Removing first keeps the Merkliste page data from the scrape valid.
     scrape = report.scrape
@@ -179,9 +200,3 @@ def run_sync(
                 "verwende die erste Lesung."
             )
             report.warnings.append("Merkliste nach dem Ergänzen unvollständig gelesen")
-
-    if "second_wishlist" in configured_reado_list_types():
-        titles = report.step("Zweite Wunschliste zuordnen", _wishlist_titles)
-        if titles is not None:
-            report.own_wishlist_titles, report.second_wishlist_titles = titles
-    return report

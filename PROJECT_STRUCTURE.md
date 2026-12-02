@@ -28,6 +28,11 @@ library_tracker/
 │   ├── parsers/
 │   │   ├── __init__.py
 │   │   └── library.py
+│   ├── demo/
+│   │   ├── __init__.py
+│   │   ├── opac.py
+│   │   ├── runner.py
+│   │   └── sample_data.py
 │   ├── repositories/
 │   │   ├── __init__.py
 │   │   ├── availability.py
@@ -52,6 +57,7 @@ library_tracker/
 │   ├── conftest.py
 │   ├── test_cli.py
 │   ├── test_database.py
+│   ├── test_demo.py
 │   ├── test_dnb.py
 │   ├── test_entrypoint.py
 │   ├── test_googlebooks.py
@@ -73,6 +79,7 @@ library_tracker/
 │   ├── AI_CONTEXT.md
 │   └── workflows/
 │       └── ci.yml
+├── .git-blame-ignore-revs
 ├── docs/
 │   └── private-runner/
 │       ├── README.md
@@ -101,6 +108,8 @@ clients/     repositories/
 parsers/        SQLite
 
 shared: config.py, isbn.py, models.py, database.py, output.py, progress.py, titles.py
+
+demo/ uses services/ with an offline library client instead of clients/library.py
 ```
 
 The important rule is that the CLI routes commands but does not contain the business workflows. External HTTP details live in clients; SQL lives in repositories; multi-step operations live in services.
@@ -161,6 +170,7 @@ Typed contracts shared between layers. Important groups:
 Owns SQLite infrastructure only:
 
 - connection creation (`get_connection()`, path `data/library_tracker.db` unless given)
+- `use_database(path)`: context manager that points `open_database()` at another file (used by the demo mode)
 - `open_database()`: context manager used by services and the CLI; opens, initializes and closes the database
 - foreign-key activation
 - complete schema initialization
@@ -353,7 +363,17 @@ Computes the loan quota per Merkliste title from the daily copy statuses (`loan-
 
 ### `services/sync.py`
 
-Runs the full pipeline step by step (READO lists one by one, metadata, catalog search, Merkliste read/clean up/add, re-read in a fresh library session after changes, assignment of titles to the second wishlist). A failing step is recorded as a warning and the remaining steps still run. A READO list that is now empty but had books before adds one warning. The CLI then formats the Telegram overview and sends it if it changed (or if there are warnings), and logs the run in `sync_runs`.
+Runs the full pipeline step by step (READO lists one by one, metadata, catalog search, Merkliste read/clean up/add, re-read in a fresh library session after changes, assignment of titles to the second wishlist). A failing step is recorded as a warning and the remaining steps still run. A READO list that is now empty but had books before adds one warning. `run_library_steps()` holds the steps that need a logged-in library (catalog search to Merkliste re-read), so the demo mode can run them against its offline catalog. The CLI then formats the Telegram overview and sends it if it changed (or if there are warnings), and logs the run in `sync_runs`.
+
+## Demo mode
+
+### `demo/`
+
+`library-tracker demo` tries the pipeline without accounts or network:
+
+- `sample_data.py`: fictional READO books, catalog records and one loan; each book shows one rule (two editions shown once, free branch copy, reference-only copy, DNB edition, single volume for review, e-book, finished book, not in the catalog)
+- `opac.py`: `DemoLibraryClient`, a `LibraryClient` subclass that renders small OPAC-like HTML pages, so the real parsers and services run unchanged (same guard against non-Merkliste catalog actions)
+- `runner.py`: seeds the READO and metadata tables in a temporary database (`use_database()`), runs `run_library_steps()` and returns the report and the Telegram message
 
 ## SQLite data model
 
@@ -402,12 +422,13 @@ The refactored suite is smaller and more focused. It covers:
 - service orchestration
 - CLI routing and entry point
 - console/Markdown output
+- demo mode (offline end-to-end run of the library steps)
 
 SQLite tests use temporary databases. External requests are mocked; pytest does not make live API/catalog calls.
 
 ## Automation
 
-`ci.yml` runs type checking and tests on pushes/PRs to `master`.
+`ci.yml` runs `ruff check`, `ruff format --check`, type checking and tests on pushes/PRs to `master`. `.git-blame-ignore-revs` lists commits that only reformat code.
 
 Scheduled, authenticated runs live in a separate private repository. `docs/private-runner/daily.yml` is the workflow template: it installs the package from this repository, restores and uploads the SQLite artifact privately and keeps `results.md` out of Git.
 

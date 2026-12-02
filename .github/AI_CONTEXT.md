@@ -18,6 +18,8 @@ READO is the source of truth for reading state. The daily `sync` command caches 
 - `isbn.py` — shared ISBN normalization
 - `titles.py` — title helpers (`strip_sort_markers`, `normalize_title`, strict `merkliste_title_key`)
 - `progress.py` — progress output to stderr
+- `demo/` — offline demo (`library-tracker demo`): fictional sample data, `DemoLibraryClient` renders OPAC-like HTML; keep `demo/sample_data.py` free of real personal data
+- code style: `ruff check` and `ruff format` (line length 100) run in CI
 - database access in services: `with open_database() as connection:`
 
 ## Current READO workflow
