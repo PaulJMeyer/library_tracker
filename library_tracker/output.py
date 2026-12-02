@@ -12,6 +12,7 @@ from library_tracker.models import (
     Copy,
     Item,
     Loan,
+    LoanStatistic,
     MatchReportRow,
     ScrapeResult,
 )
@@ -309,4 +310,24 @@ def format_match_report(rows: list[MatchReportRow]) -> str:
             reasons[row["reason"]] = reasons.get(row["reason"], 0) + 1
     for reason, count in sorted(reasons.items(), key=lambda item: -item[1]):
         lines.append(f"  {count}x {reason}")
+    return "\n".join(lines)
+
+
+def format_loan_statistics(statistics: list[LoanStatistic], *, top: int | None = None) -> str:
+    if not statistics:
+        return "Noch keine Verfügbarkeitsdaten (erst nach dem ersten Lauf von scrape/sync)."
+    shown = statistics[:top] if top else statistics
+    lines = [
+        f"Ausleihquote pro Titel ({len(shown)} von {len(statistics)} Titeln, höchste zuerst)",
+        "Quote = Anteil der Exemplar-Tage verliehen/bestellt; "
+        "nicht verfügbar = Anteil der Tage ohne freies Exemplar",
+        "",
+    ]
+    for index, stat in enumerate(shown, start=1):
+        today = "frei" if stat["available_on_last_day"] else "verliehen"
+        lines.append(
+            f"{index:>3}. {stat['loan_quota']:>4.0%} | nicht verfügbar {stat['unavailable_quota']:>4.0%}"
+            f" | {stat['days']} Tag(e), {stat['copies']} Ex. | {stat['last_day']}: {today}"
+            f" | {strip_sort_markers(stat['title'])}"
+        )
     return "\n".join(lines)

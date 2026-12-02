@@ -60,7 +60,7 @@ can only send messages so far. Planned approach: a small serverless function
 
 ### P1 — Availability statistics
 
-- [ ] loan quota per title from the daily availability snapshots (also used for "seltene Chance")
+- [x] loan quota per title from the daily availability snapshots (`loan-stats`; also the basis for "seltene Chance")
 - [ ] Telegram command for the X most loaned books (e.g. `/top 10`), sorted by loan quota, highest first
 
 ### P1 — Second READO account

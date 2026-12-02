@@ -20,6 +20,7 @@ from library_tracker.database import open_database
 from library_tracker.models import ReadoListType
 from library_tracker.output import (
     format_history_line,
+    format_loan_statistics,
     format_match_report,
     format_telegram_message,
     print_scrape_result,
@@ -39,6 +40,7 @@ from library_tracker.services.library_matching import (
 )
 from library_tracker.services.sync import run_sync
 from library_tracker.services.library_scrape import scrape_library
+from library_tracker.services.loan_statistics import get_loan_statistics
 from library_tracker.services.merkliste_cleanup import (
     remove_ebooks_from_merkliste,
     remove_finished_from_merkliste,
@@ -69,6 +71,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     history = commands.add_parser("history", help="Show stored history for one copy.")
     history.add_argument("media_number")
+
+    loan_stats = commands.add_parser(
+        "loan-stats",
+        help="Show the loan quota per Merkliste title from the stored daily snapshots.",
+    )
+    loan_stats.add_argument(
+        "--top", type=int, default=None, help="Only show the N most loaned titles."
+    )
+    loan_stats.add_argument(
+        "--min-days",
+        type=int,
+        default=1,
+        help="Only titles observed on at least this many days (default: 1).",
+    )
 
     for name, help_text in (
         ("reado-wishlist", "Synchronize the configured READO wishlist."),
@@ -149,6 +165,11 @@ def _run_history(media_number: str) -> int:
     print(f"Availability history for copy {media_number}:")
     for snapshot in history:
         print(format_history_line(snapshot))
+    return 0
+
+
+def _run_loan_stats(*, top: int | None, min_days: int) -> int:
+    print(format_loan_statistics(get_loan_statistics(min_days=min_days), top=top))
     return 0
 
 
@@ -392,6 +413,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_telegram_test()
         if args.command == "history":
             return _run_history(str(args.media_number))
+        if args.command == "loan-stats":
+            return _run_loan_stats(top=args.top, min_days=int(args.min_days))
         if args.command == "reado-wishlist":
             return _run_reado(headless=bool(args.headless), wishlist_only=True)
         if args.command == "reado-sync":
