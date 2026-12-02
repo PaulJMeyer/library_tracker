@@ -31,6 +31,7 @@ The project started as an authenticated scraper for the library's personal wish 
 Public READO lists can be synchronized independently:
 
 - `wishlist`
+- `second_wishlist` (optional: the wishlist of a second READO account, treated like the own wishlist)
 - `tbr`
 - `reading`
 - `completed`
@@ -142,7 +143,7 @@ external services               SQLite
 parsers/library.py handles Bremen-specific HTML parsing.
 ```
 
-Shared ISBN normalization lives in `isbn.py`, title comparison in `titles.py` and progress output in `progress.py`; SQLite schema/migrations and the `open_database()` context manager remain in `database.py`; `models.py` contains the typed structures passed between layers.
+Shared ISBN normalization lives in `isbn.py`, title comparison in `titles.py`, progress output in `progress.py` and console, Markdown and Telegram formatting (including showing each book once) in `output.py`; SQLite schema/migrations and the `open_database()` context manager remain in `database.py`; `models.py` contains the typed structures passed between layers.
 
 See [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) for the detailed module map.
 
@@ -202,7 +203,7 @@ The scheduled pipeline (`sync --telegram`) runs these steps once a day; every st
 3. search the catalog for up to 15 not yet searched ISBNs per wishlist book (books without a hit first, then up to 150 ISBNs per run for further editions of books that already have one)
 4. read the library Merkliste
 5. remove e-book-only entries and books that moved to a finished READO list or left the second wishlist (books still on a wishlist are kept)
-6. add newly found wishlist books and newly found editions of wishlist books (no e-books)
+6. add newly found wishlist books and newly found editions of wishlist books (no e-books); if anything was added or removed, read the Merkliste again in a fresh library session
 7. send the Telegram overview (available, orderable, added, removed, warnings; each book listed once even with several editions), but only if it differs from the last message; runs with warnings always send; books on the optional second wishlist get their own section)
 
 

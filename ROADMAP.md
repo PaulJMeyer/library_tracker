@@ -1,6 +1,6 @@
 # Library Tracker Roadmap
 
-**Current milestone:** base version complete (November 2026).
+**Current milestone:** base version complete (November 2026), extended until 28 November 2026 by a second READO wishlist, all editions on the Merkliste, Telegram only on changes and a code cleanup.
 The daily run in the private runner reads READO, matches wishlist books against the Bremen catalog, keeps the library Merkliste in sync and sends a Telegram overview.
 
 ## Done
@@ -31,7 +31,8 @@ The daily run in the private runner reads READO, matches wishlist books against 
 - [x] single volumes of multi-volume alternative editions go to "Bitte prüfen" instead
 - [x] remove books from the Merkliste once they are on a finished READO list (books still on a wishlist are kept, books back on a wishlist are added again)
 - [x] e-books are neither shown nor put on the Merkliste; e-book entries already there are removed
-- [x] Telegram overview with available, orderable (with page counts), added and removed titles plus warnings
+- [x] Telegram overview with available and orderable titles (with page counts), added and removed titles plus warnings
+- [x] Merkliste re-read in a fresh library session after adding or removing entries (the old session only returned the first page)
 - [x] failing steps become warnings, the rest of the run continues
 - [x] an empty READO list is accepted, a list that failed to load is a warning and stays unchanged
 - [x] private runner repository; the public repository holds no personal data
