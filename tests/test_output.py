@@ -56,10 +56,7 @@ def test_format_copy_line_no_due_date() -> None:
 def test_format_copy_line_due_date_not_in_status_text() -> None:
     copy = make_copy("entliehen", due_date="20.08.2026")
 
-    assert (
-        format_copy_line(copy)
-        == "10-Zentralbibliothek | entliehen (fällig bis 20.08.2026)"
-    )
+    assert format_copy_line(copy) == "10-Zentralbibliothek | entliehen (fällig bis 20.08.2026)"
 
 
 def test_format_copy_line_due_date_already_in_status_text() -> None:
@@ -68,10 +65,7 @@ def test_format_copy_line_due_date_already_in_status_text() -> None:
         due_date="16.08.2026",
     )
 
-    assert (
-        format_copy_line(copy)
-        == "10-Zentralbibliothek | entliehen bis 16.08.2026"
-    )
+    assert format_copy_line(copy) == "10-Zentralbibliothek | entliehen bis 16.08.2026"
 
 
 def test_format_status_summary_counts_and_lists_titles() -> None:
@@ -275,9 +269,21 @@ def test_format_telegram_message_puts_second_wishlist_in_own_section() -> None:
 
     central = "10-Zentralbibliothek / 1.OG Romane A-Z"
     items = [
-        make_item("Eigenes Buch", "ausleihbar", [make_copy("ausleihbar", None, status="ausleihbar", branch=central)]),
-        make_item("¬Das zweite Buch", "ausleihbar", [make_copy("ausleihbar", None, status="ausleihbar", branch=central)]),
-        make_item("Gemeinsames Buch", "ausleihbar", [make_copy("ausleihbar", None, status="ausleihbar", branch=central)]),
+        make_item(
+            "Eigenes Buch",
+            "ausleihbar",
+            [make_copy("ausleihbar", None, status="ausleihbar", branch=central)],
+        ),
+        make_item(
+            "¬Das zweite Buch",
+            "ausleihbar",
+            [make_copy("ausleihbar", None, status="ausleihbar", branch=central)],
+        ),
+        make_item(
+            "Gemeinsames Buch",
+            "ausleihbar",
+            [make_copy("ausleihbar", None, status="ausleihbar", branch=central)],
+        ),
     ]
 
     message = format_telegram_message(
@@ -442,12 +448,20 @@ def test_format_telegram_message_lists_duplicate_editions_once() -> None:
         make_item(
             "Der Beispielroman",
             "ausleihbar",
-            [make_copy("ausleihbar", None, status="ausleihbar", branch="10-Zentralbibliothek / 1.OG")],
+            [
+                make_copy(
+                    "ausleihbar", None, status="ausleihbar", branch="10-Zentralbibliothek / 1.OG"
+                )
+            ],
         ),
         make_item(
             "¬Der Beispielroman",
             "ausleihbar",
-            [make_copy("ausleihbar", None, status="ausleihbar", branch="10-Zentralbibliothek / 2.OG")],
+            [
+                make_copy(
+                    "ausleihbar", None, status="ausleihbar", branch="10-Zentralbibliothek / 2.OG"
+                )
+            ],
         ),
     ]
 

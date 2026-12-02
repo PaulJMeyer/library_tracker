@@ -34,7 +34,7 @@ def item(title: str, *copies: tuple[str, str, str]) -> Item:
 
 
 def at(day: int, hour: int = 2) -> datetime.datetime:
-    return datetime.datetime(2026, 12, day, hour, tzinfo=datetime.timezone.utc)
+    return datetime.datetime(2026, 12, day, hour, tzinfo=datetime.UTC)
 
 
 def test_daily_statuses_keep_last_snapshot_per_copy_and_day(connection: sqlite3.Connection) -> None:
@@ -132,7 +132,9 @@ def test_format_loan_statistics() -> None:
     text = format_loan_statistics(stats, top=1)
 
     assert "1 von 2 Titeln" in text
-    assert "  1.  75% | nicht verfügbar  50% | 10 Tag(e), 2 Ex. | 2026-12-02: frei | Der Titel" in text
+    assert (
+        "  1.  75% | nicht verfügbar  50% | 10 Tag(e), 2 Ex. | 2026-12-02: frei | Der Titel" in text
+    )
     assert "Zweiter" not in text
     assert "Noch keine" in format_loan_statistics([])
 

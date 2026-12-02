@@ -131,7 +131,10 @@ def describe_metadata(state: dict[str, str | None]) -> tuple[str, str | None]:
     elif state["gb_status"] is None:
         return "nicht gefunden", "Google-Books-Abfrage ausstehend (googlebooks-resolve)"
     elif state["gb_status"] != "found":
-        label, reason = "nicht gefunden", "Weder Open Library, Google Books noch DNB kennen die ISBN"
+        label, reason = (
+            "nicht gefunden",
+            "Weder Open Library, Google Books noch DNB kennen die ISBN",
+        )
     elif state["title_link"] is None:
         return "nur Google Books", "Titelsuche ausstehend (openlibrary-link-titles)"
     else:
@@ -172,10 +175,14 @@ def match_wishlist_books(
             def record_hit(candidate: LibraryIsbnCandidate) -> None:
                 nonlocal matched
                 now = _timestamp()
-                save_catalog_edition(connection, reado_isbn, candidate["isbn"], candidate["source"], now)
+                save_catalog_edition(
+                    connection, reado_isbn, candidate["isbn"], candidate["source"], now
+                )
                 summary["new_editions"] += 1
                 if not matched:
-                    save_library_match(connection, reado_isbn, candidate["isbn"], candidate["source"], now)
+                    save_library_match(
+                        connection, reado_isbn, candidate["isbn"], candidate["source"], now
+                    )
                     summary["new_matches"] += 1
                     matched = True
 

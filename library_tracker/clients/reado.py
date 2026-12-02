@@ -4,7 +4,8 @@ import re
 from typing import cast
 from urllib.parse import parse_qs, urljoin, urlparse
 
-from playwright.sync_api import Page, TimeoutError as PlaywrightTimeoutError, sync_playwright
+from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from library_tracker.config import READO_BASE_URL
 from library_tracker.models import ReadoListEntry
@@ -123,7 +124,9 @@ def read_list(
     """
     parsed = urlparse(list_url)
     if parsed.scheme != "https" or parsed.netloc not in {"reado.app", "www.reado.app"}:
-        raise ReadoError(f"Expected a public https://reado.app/... list URL, got host {parsed.netloc!r}.")
+        raise ReadoError(
+            f"Expected a public https://reado.app/... list URL, got host {parsed.netloc!r}."
+        )
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=headless, channel="chromium")

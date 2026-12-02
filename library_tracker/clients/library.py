@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from urllib.parse import urljoin
 
 import requests
@@ -13,7 +14,6 @@ from library_tracker.parsers.library import (
     parse_catalog_hit_urls,
     parse_memorize_page,
 )
-from collections.abc import Mapping
 
 REQUEST_TIMEOUT = 20
 REQUEST_DELAY = 1.0
@@ -92,10 +92,7 @@ class LibraryClient:
             "displayType": page["display_type"],
             "curPos": page["cur_pos"],
             "CSId": page["cs_id"],
-            **{
-                f"selectedMemListentries[{index}]": uuid
-                for index, uuid in enumerate(uuids)
-            },
+            **{f"selectedMemListentries[{index}]": uuid for index, uuid in enumerate(uuids)},
         }
         return _get(self.session, WISHLIST_URL, params=params).status_code == 200
 

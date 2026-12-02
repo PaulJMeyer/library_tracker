@@ -2,7 +2,11 @@ import datetime
 import sqlite3
 
 from library_tracker.models import Copy, Item, ReadoListEntry
-from library_tracker.repositories.availability import get_copy_history, get_latest_snapshot, persist_items
+from library_tracker.repositories.availability import (
+    get_copy_history,
+    get_latest_snapshot,
+    persist_items,
+)
 from library_tracker.repositories.matching import get_wishlist_isbn_candidates
 from library_tracker.repositories.metadata import (
     get_googlebooks_fallback_isbns,
@@ -36,8 +40,8 @@ def insert_reado_book(connection: sqlite3.Connection, isbn: str = "9781111111111
 
 
 def test_availability_persistence_and_history(connection: sqlite3.Connection) -> None:
-    first = datetime.datetime(2026, 9, 21, 8, tzinfo=datetime.timezone.utc)
-    second = datetime.datetime(2026, 9, 22, 8, tzinfo=datetime.timezone.utc)
+    first = datetime.datetime(2026, 9, 21, 8, tzinfo=datetime.UTC)
+    second = datetime.datetime(2026, 9, 22, 8, tzinfo=datetime.UTC)
     persist_items(connection, [make_item("entliehen")], checked_at=first)
     persist_items(connection, [make_item("ausleihbar")], checked_at=second)
 
@@ -78,13 +82,15 @@ def test_metadata_resolution_queries(connection: sqlite3.Connection) -> None:
 
     save_openlibrary_resolutions(
         connection,
-        [{
-            "isbn13": "9781111111111",
-            "status": "not_found",
-            "work_key": None,
-            "title": None,
-            "error_message": None,
-        }],
+        [
+            {
+                "isbn13": "9781111111111",
+                "status": "not_found",
+                "work_key": None,
+                "title": None,
+                "error_message": None,
+            }
+        ],
         "now",
     )
     assert get_unresolved_reado_isbns(connection) == []
@@ -92,18 +98,20 @@ def test_metadata_resolution_queries(connection: sqlite3.Connection) -> None:
 
     save_googlebooks_resolutions(
         connection,
-        [{
-            "isbn13": "9781111111111",
-            "status": "not_found",
-            "volume_id": None,
-            "title": None,
-            "authors": [],
-            "language": None,
-            "publisher": None,
-            "published_date": None,
-            "identifiers": [],
-            "error_message": None,
-        }],
+        [
+            {
+                "isbn13": "9781111111111",
+                "status": "not_found",
+                "volume_id": None,
+                "title": None,
+                "authors": [],
+                "language": None,
+                "publisher": None,
+                "published_date": None,
+                "identifiers": [],
+                "error_message": None,
+            }
+        ],
         "now",
     )
     assert get_googlebooks_fallback_isbns(connection) == []
@@ -117,13 +125,15 @@ def test_editions_and_matching_candidates(connection: sqlite3.Connection) -> Non
     )
     save_openlibrary_resolutions(
         connection,
-        [{
-            "isbn13": "9781111111111",
-            "status": "resolved",
-            "work_key": "OL123W",
-            "title": "Test Book",
-            "error_message": None,
-        }],
+        [
+            {
+                "isbn13": "9781111111111",
+                "status": "resolved",
+                "work_key": "OL123W",
+                "title": "Test Book",
+                "error_message": None,
+            }
+        ],
         "now",
     )
     assert get_unsynced_wishlist_work_keys(connection) == ["OL123W"]
@@ -164,13 +174,15 @@ def test_editions_and_matching_candidates(connection: sqlite3.Connection) -> Non
 def _resolve(connection: sqlite3.Connection, isbn: str, status: str, work_key: str | None) -> None:
     save_openlibrary_resolutions(
         connection,
-        [{
-            "isbn13": isbn,
-            "status": status,  # type: ignore[typeddict-item]
-            "work_key": work_key,
-            "title": "Test Book" if work_key else None,
-            "error_message": None,
-        }],
+        [
+            {
+                "isbn13": isbn,
+                "status": status,  # type: ignore[typeddict-item]
+                "work_key": work_key,
+                "title": "Test Book" if work_key else None,
+                "error_message": None,
+            }
+        ],
         "now",
     )
 
@@ -228,18 +240,20 @@ def test_title_links_resolve_google_books_only_isbns(connection: sqlite3.Connect
     _resolve(connection, "9781111111111", "not_found", None)
     save_googlebooks_resolutions(
         connection,
-        [{
-            "isbn13": "9781111111111",
-            "status": "found",
-            "volume_id": "vol1",
-            "title": "Example Book",
-            "authors": ["Jane Doe"],
-            "language": "en",
-            "publisher": None,
-            "published_date": None,
-            "identifiers": [],
-            "error_message": None,
-        }],
+        [
+            {
+                "isbn13": "9781111111111",
+                "status": "found",
+                "volume_id": "vol1",
+                "title": "Example Book",
+                "authors": ["Jane Doe"],
+                "language": "en",
+                "publisher": None,
+                "published_date": None,
+                "identifiers": [],
+                "error_message": None,
+            }
+        ],
         "now",
     )
     assert get_title_link_candidates(connection) == [
@@ -260,18 +274,20 @@ def test_failed_title_link_is_not_retried(connection: sqlite3.Connection) -> Non
     _resolve(connection, "9781111111111", "not_found", None)
     save_googlebooks_resolutions(
         connection,
-        [{
-            "isbn13": "9781111111111",
-            "status": "found",
-            "volume_id": "vol1",
-            "title": "Example Book",
-            "authors": [],
-            "language": None,
-            "publisher": None,
-            "published_date": None,
-            "identifiers": [],
-            "error_message": None,
-        }],
+        [
+            {
+                "isbn13": "9781111111111",
+                "status": "found",
+                "volume_id": "vol1",
+                "title": "Example Book",
+                "authors": [],
+                "language": None,
+                "publisher": None,
+                "published_date": None,
+                "identifiers": [],
+                "error_message": None,
+            }
+        ],
         "now",
     )
     save_title_link(connection, "9781111111111", None, "later")
@@ -350,7 +366,9 @@ def test_second_wishlist_counts_as_wishlist(connection: sqlite3.Connection) -> N
 
     own, both, second, finished = "9780000000001", "9780000000002", "9780000000003", "9780000000004"
     sync_reado_list(connection, [entry(own), entry(both)], "wishlist", "t")
-    sync_reado_list(connection, [entry(both), entry(second), entry(finished)], "second_wishlist", "t")
+    sync_reado_list(
+        connection, [entry(both), entry(second), entry(finished)], "second_wishlist", "t"
+    )
     sync_reado_list(connection, [entry(finished)], "completed", "t")
 
     # Books on both wishlists are listed once.
@@ -372,7 +390,11 @@ def test_second_wishlist_counts_as_wishlist(connection: sqlite3.Connection) -> N
         save_edition_memorize_result(connection, isbn, isbn, "added", title, [], "t")
 
     assert get_wishlist_catalog_titles(connection, "wishlist") == ["Beide", "Eigen"]
-    assert get_wishlist_catalog_titles(connection, "second_wishlist") == ["Beide", "Fertig", "Zweit"]
+    assert get_wishlist_catalog_titles(connection, "second_wishlist") == [
+        "Beide",
+        "Fertig",
+        "Zweit",
+    ]
 
     # Leaving the second wishlist makes a book a removal candidate, unless the
     # own wishlist still has it.

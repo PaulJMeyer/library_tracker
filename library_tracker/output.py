@@ -6,8 +6,6 @@ import re
 from pathlib import Path
 
 from library_tracker.config import READO_LIST_LABELS
-from library_tracker.titles import merkliste_title_key, strip_sort_markers
-from library_tracker.parsers.library import is_lendable_location, is_orderable
 from library_tracker.models import (
     AvailabilitySnapshot,
     Copy,
@@ -18,6 +16,8 @@ from library_tracker.models import (
     MatchReportRow,
     ScrapeResult,
 )
+from library_tracker.parsers.library import is_lendable_location, is_orderable
+from library_tracker.titles import merkliste_title_key, strip_sort_markers
 
 STATUS_LABELS = {
     "ausleihbar": "Ausleihbar",
@@ -87,7 +87,7 @@ def format_status_summary(items: list[Item]) -> list[str]:
 
 
 def format_results_markdown(items: list[Item]) -> str:
-    timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    timestamp = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
         "# Merkliste – Verfügbarkeit",
         "",
@@ -99,7 +99,9 @@ def format_results_markdown(items: list[Item]) -> str:
 
     for status in SUMMARY_STATUSES:
         titles = [
-            item["title"] for item in merge_duplicate_items(items) if item["overall_status"] == status
+            item["title"]
+            for item in merge_duplicate_items(items)
+            if item["overall_status"] == status
         ]
         lines.append(f"**{STATUS_LABELS[status]} ({len(titles)}):**")
         lines.extend(f"- {title}" for title in titles)
@@ -153,8 +155,7 @@ def print_scrape_result(result: ScrapeResult) -> None:
 def format_history_line(snapshot: AvailabilitySnapshot) -> str:
     due_suffix = f" | due: {snapshot['due_date']}" if snapshot["due_date"] else ""
     return (
-        f"{snapshot['checked_at']} | {snapshot['status']} | "
-        f"{snapshot['status_text']}{due_suffix}"
+        f"{snapshot['checked_at']} | {snapshot['status']} | {snapshot['status_text']}{due_suffix}"
     )
 
 
@@ -184,7 +185,9 @@ def format_telegram_item(item: Item) -> str:
     title = html.escape(strip_sort_markers(item["title"]))
     available = [copy for copy in item["copies"] if copy["status"] == "ausleihbar"]
     if item["overall_status"] == "ausleihbar":
-        places = _unique([_shelf(c["branch"]) for c in available if c["is_central"] and is_lendable_location(c)])
+        places = _unique(
+            [_shelf(c["branch"]) for c in available if c["is_central"] and is_lendable_location(c)]
+        )
     else:
         places = _unique([_branch_name(c["branch"]) for c in item["copies"] if is_orderable(c)])
     pages = f", {item['pages']} S." if item.get("pages") else ""
@@ -232,7 +235,8 @@ def format_telegram_message(
         own_items = [
             item
             for item in items
-            if merkliste_title_key(item["title"]) in own or merkliste_title_key(item["title"]) not in second
+            if merkliste_title_key(item["title"]) in own
+            or merkliste_title_key(item["title"]) not in second
         ]
         second_items = [item for item in items if merkliste_title_key(item["title"]) in second]
     lines.extend(_format_status_sections(own_items))
@@ -284,7 +288,9 @@ def format_match_report(rows: list[MatchReportRow]) -> str:
             source = CANDIDATE_SOURCE_LABELS.get(row["match"]["source"], row["match"]["source"])
             lines.append(f"  Katalog: gefunden mit {row['match']['isbn']} ({source})")
             if row["memorize_status"]:
-                lines.append(f"  Merkliste: {MEMORIZE_STATUS_LABELS.get(row['memorize_status'], row['memorize_status'])}")
+                lines.append(
+                    f"  Merkliste: {MEMORIZE_STATUS_LABELS.get(row['memorize_status'], row['memorize_status'])}"
+                )
             else:
                 lines.append("  Merkliste: noch nicht eingetragen (merkliste-add)")
         elif row["searched_count"] < row["candidate_count"]:
@@ -345,14 +351,16 @@ def format_database_status(status: DatabaseStatus) -> str:
         lines.append(f"Letzter Lauf: {_local_time(run['started_at'])}, nicht zu Ende gelaufen")
     else:
         result = f"{len(run['warnings'])} Warnung(en)" if run["warnings"] else "ohne Warnungen"
-        lines.append(f"Letzter Lauf: {_local_time(run['started_at'])} bis {_local_time(run['finished_at'])}, {result}")
+        lines.append(
+            f"Letzter Lauf: {_local_time(run['started_at'])} bis {_local_time(run['finished_at'])}, {result}"
+        )
         lines += [f"  - {warning}" for warning in run["warnings"]]
     lines.append(f"Merkliste zuletzt gelesen: {_local_time(status['merkliste_checked_at'])}")
     lines.append(f"Telegram zuletzt gesendet: {_local_time(status['telegram_sent_at'])}")
-    
+
     return "\n".join(lines)
-  
-  
+
+
 def format_loan_statistics(statistics: list[LoanStatistic], *, top: int | None = None) -> str:
     if not statistics:
         return "Noch keine Verfügbarkeitsdaten (erst nach dem ersten Lauf von scrape/sync)."

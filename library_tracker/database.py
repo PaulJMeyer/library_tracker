@@ -5,7 +5,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-
 DEFAULT_DB_PATH = Path("data/library_tracker.db")
 
 SCHEMA_SQL = """
@@ -236,10 +235,7 @@ def initialize_database(connection: sqlite3.Connection) -> None:
 
 
 def _get_table_columns(connection: sqlite3.Connection, table_name: str) -> set[str]:
-    return {
-        str(row[1])
-        for row in connection.execute(f"PRAGMA table_info({table_name})")
-    }
+    return {str(row[1]) for row in connection.execute(f"PRAGMA table_info({table_name})")}
 
 
 def _migrate_library_matches_statuses(connection: sqlite3.Connection) -> None:

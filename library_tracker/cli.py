@@ -41,7 +41,6 @@ from library_tracker.services.library_matching import (
     match_wishlist_books,
     search_catalog,
 )
-from library_tracker.services.sync import run_sync
 from library_tracker.services.library_scrape import scrape_library
 from library_tracker.services.loan_statistics import get_loan_statistics
 from library_tracker.services.merkliste_cleanup import (
@@ -56,6 +55,7 @@ from library_tracker.services.metadata import (
     sync_openlibrary_editions,
 )
 from library_tracker.services.reado_sync import sync_lists
+from library_tracker.services.sync import run_sync
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -182,11 +182,7 @@ def _run_reado(*, headless: bool, wishlist_only: bool) -> int:
         ("wishlist",) if wishlist_only else configured_reado_list_types()
     )
     entries, results = sync_lists(headless=headless, list_types=list_types)
-    total_new = {
-        entry["isbn13"]
-        for result in results.values()
-        for entry in result["new_entries"]
-    }
+    total_new = {entry["isbn13"] for result in results.values() for entry in result["new_entries"]}
 
     for list_type in list_types:
         result = results[list_type]
