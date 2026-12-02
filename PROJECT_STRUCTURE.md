@@ -46,6 +46,7 @@ library_tracker/
 │       ├── merkliste_cleanup.py
 │       └── sync.py
 ├── tests/
+│   ├── __init__.py
 │   ├── conftest.py
 │   ├── test_cli.py
 │   ├── test_database.py
@@ -111,13 +112,23 @@ The public command-line router. It defines commands, delegates to services/repos
 Central configuration boundary:
 
 - loads `.env`
-- defines READO list types and their environment variables
-- provides `require_env()` and `get_reado_list_url()`
+- defines READO list types (including the optional `second_wishlist`) and their environment variables
+- `WISHLIST_TYPES` / `WISHLIST_TYPES_SQL`: both wishlists, shared by all queries that ask "is this book on a wishlist?"
+- provides `require_env()`, `get_reado_list_url()`, `configured_reado_list_types()`, `second_wishlist_heading()` and `get_telegram_settings()`
 - stores external base URLs
 
 ### `isbn.py`
 
 One shared `normalize_isbn()` implementation used by the library catalog, Open Library and Google Books clients.
+
+### `output.py`
+
+Formatting only, no network or database access:
+
+- console and Markdown output of the library scrape
+- `merge_duplicate_items()`: shows each book once when several editions are on the Merkliste (same title key and same numbers such as "Band 2", so series volumes stay separate)
+- `format_telegram_message()`: HTML overview with "Ausleihbar", "Bestellbar" (both with page counts), added/removed titles, "Bitte prüfen", warnings and the optional second-wishlist section
+- `format_match_report()` for `match-report`
 
 ### `progress.py`
 
@@ -244,7 +255,7 @@ Parsing functions are deterministic and do not issue network requests.
 ### `repositories/reado.py`
 
 - persist READO books
-- maintain independent active memberships for wishlist/TBR/reading/completed
+- maintain independent active memberships for wishlist, second wishlist, TBR, reading, completed and abandoned
 - return newly discovered books and removed memberships
 
 ### `repositories/metadata.py`
@@ -261,10 +272,12 @@ Parsing functions are deterministic and do not issue network requests.
 Builds the prioritized ISBN list for one active READO wishlist book:
 
 1. original READO ISBN
-2. German `confirmed` print ISBN-13
-3. German `unknown`-format ISBN-13
+2. German `confirmed` print ISBN-13 (Open Library)
+3. German print ISBN-13 (DNB)
+4. German `unknown`-format ISBN-13 (Open Library)
+5. English ISBN-13 (Open Library)
 
-Duplicates are removed and English editions remain cached but are not used for Bremen matching yet.
+Duplicates are removed. Books on either wishlist count as active.
 
 ### `repositories/library_matches.py`
 
@@ -273,6 +286,18 @@ Stores the incremental catalog state:
 - `catalog_searches`: every ISBN searched in the Bremen catalog, with hit URL and time
 - `library_matches`: the first catalog hit per READO wishlist book and its Merkliste status (`added`, `already_listed`, `failed`, `needs_review`, `ebook`: only e-books of the online branch, never added; such Merkliste entries are removed)
 - `catalog_editions`: every catalog edition found per wishlist book, with catalog title, copy numbers (identify the catalog record on the Merkliste) and Merkliste status
+
+### `repositories/merkliste_removals.py`
+
+State of the Merkliste cleanup per READO book (`removed`, `not_on_merkliste`, `not_in_catalog`, `failed`):
+
+- books on a finished READO list that are not on a wishlist and still need a check
+- title keys and copy numbers of wishlist books, so their entries are never removed
+- forgets removals of books that came back to a wishlist, so they are added again
+
+### `repositories/telegram_overviews.py`
+
+Fingerprint (hash) of the last Telegram overview per chat, so `sync --telegram` only sends when the overview changed. The date line does not count.
 
 ## Services
 
@@ -313,7 +338,7 @@ Removes e-book-only entries (online branch) from the Merkliste, and books that a
 
 ### `services/sync.py`
 
-Runs the full pipeline step by step (READO, metadata, catalog search, Merkliste read/clean up/add). A failing step is recorded as a warning and the remaining steps still run.
+Runs the full pipeline step by step (READO lists one by one, metadata, catalog search, Merkliste read/clean up/add, re-read in a fresh library session after changes, assignment of titles to the second wishlist). A failing step is recorded as a warning and the remaining steps still run. The CLI then formats the Telegram overview and sends it if it changed (or if there are warnings).
 
 ## SQLite data model
 
@@ -329,9 +354,17 @@ Important tables:
 - `openlibrary_edition_languages`
 - `openlibrary_edition_isbns`
 - `openlibrary_edition_syncs`
+- `openlibrary_title_links`
 - `google_books_volumes`
 - `google_books_identifiers`
 - `google_books_resolutions`
+- `dnb_lookups`
+- `dnb_editions`
+- `catalog_searches`
+- `library_matches`
+- `catalog_editions`
+- `merkliste_removals`
+- `telegram_overviews`
 
 Bibliographic cache and READO list membership are deliberately separate. A book may leave one READO list or move to another without losing resolved work/edition metadata.
 
@@ -345,6 +378,9 @@ The refactored suite is smaller and more focused. It covers:
 - READO link/list logic
 - Open Library resolution and editions
 - Google Books resolution
+- DNB lookups
+- Merkliste add (all editions, e-books, duplicates) and cleanup (finished books, wishlist books kept)
+- Telegram client and "send only on change"
 - schema creation/migration
 - all repository areas
 - service orchestration
@@ -359,4 +395,4 @@ SQLite tests use temporary databases. External requests are mocked; pytest does 
 
 Scheduled, authenticated runs live in a separate private repository. `docs/private-runner/daily.yml` is the workflow template: it installs the package from this repository, restores and uploads the SQLite artifact privately and keeps `results.md` out of Git.
 
-The planned full automation pipeline is documented in `ROADMAP.md`.
+The daily pipeline is described in `README.md`; planned features are in `ROADMAP.md`.
