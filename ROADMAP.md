@@ -33,6 +33,7 @@ The daily run in the private runner reads READO, matches wishlist books against 
 - [x] e-books are neither shown nor put on the Merkliste; e-book entries already there are removed
 - [x] Telegram overview with available, orderable (with page counts), added and removed titles plus warnings
 - [x] failing steps become warnings, the rest of the run continues
+- [x] an empty READO list is accepted, a list that failed to load is a warning and stays unchanged
 - [x] private runner repository; the public repository holds no personal data
 
 ## Next
@@ -87,8 +88,8 @@ automatically (e.g. a careful title/author search with "Bitte prüfen").
 
 ### P3 — Robustness and maintenance
 
-- [ ] treat a READO list that is really empty differently from a list that failed to load
-- [ ] `status` command with database statistics (books, matches, open ISBNs, last run)
+- [x] treat a READO list that is really empty differently from a list that failed to load (one warning when a list suddenly loses all its books)
+- [x] `status` command with database statistics (books, matches, open ISBNs, last run; runs are logged in `sync_runs`)
 - [x] code cleanup after the November merges: `open_database()`, one progress logger, title helpers in `titles.py`, shared wishlist SQL
 - [ ] structured logging for the scheduled run
 - [ ] `ruff` for formatting and linting in CI

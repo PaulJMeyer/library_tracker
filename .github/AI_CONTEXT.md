@@ -64,7 +64,7 @@ READO lists (one step per list)
 → Telegram overview
 ```
 
-Failing steps become warnings; the remaining steps still run. See `ROADMAP.md` for planned features.
+Failing steps become warnings; the remaining steps still run. A READO list is only treated as empty when READO says so on a normally loaded page; a list that failed to load stays unchanged (an empty list ends all its memberships, which would otherwise trigger Merkliste changes). The CLI logs every `sync` run in `sync_runs`; `status` prints counts from the database. See `ROADMAP.md` for planned features.
 
 ## Hard safety constraint
 

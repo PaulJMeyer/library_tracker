@@ -36,6 +36,7 @@ library_tracker/
 │   │   ├── matching.py
 │   │   ├── library_matches.py
 │   │   ├── merkliste_removals.py
+│   │   ├── status.py
 │   │   └── telegram_overviews.py
 │   └── services/
 │       ├── __init__.py
@@ -63,7 +64,8 @@ library_tracker/
 │   ├── test_output.py
 │   ├── test_reado.py
 │   ├── test_repositories.py
-│   └── test_services.py
+│   ├── test_services.py
+│   └── test_status.py
 ├── .github/
 │   ├── AI_CONTEXT.md
 │   └── workflows/
@@ -180,6 +182,7 @@ Playwright integration for public READO lists:
 - scrolls dynamically loaded lists
 - extracts ISBN-bearing book links
 - deduplicates entries
+- tells an empty list (page loaded, no redirect, READO says "keine Bücher"/"0 Bücher"/"Liste ist leer") from a list that failed to load (`ReadoError`)
 
 ### `clients/openlibrary.py`
 
@@ -266,6 +269,11 @@ Builds the prioritized ISBN list for one active READO wishlist book:
 
 Duplicates are removed and English editions remain cached but are not used for Bremen matching yet.
 
+### `repositories/status.py`
+
+- `sync_runs`: start, end and warnings of every `sync` run (written by the CLI; no end means the run did not finish)
+- `get_database_status()`: counts for the `status` command (books per READO list, catalog matches and editions, searched and never-searched ISBNs, last run, last Merkliste read and Telegram message)
+
 ### `repositories/library_matches.py`
 
 Stores the incremental catalog state:
@@ -313,7 +321,7 @@ Removes e-book-only entries (online branch) from the Merkliste, and books that a
 
 ### `services/sync.py`
 
-Runs the full pipeline step by step (READO, metadata, catalog search, Merkliste read/clean up/add). A failing step is recorded as a warning and the remaining steps still run.
+Runs the full pipeline step by step (READO, metadata, catalog search, Merkliste read/clean up/add). A failing step is recorded as a warning and the remaining steps still run. A READO list that is now empty but had books before adds one warning.
 
 ## SQLite data model
 
@@ -332,6 +340,7 @@ Important tables:
 - `google_books_volumes`
 - `google_books_identifiers`
 - `google_books_resolutions`
+- `sync_runs`
 
 Bibliographic cache and READO list membership are deliberately separate. A book may leave one READO list or move to another without losing resolved work/edition metadata.
 
