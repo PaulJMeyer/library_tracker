@@ -24,6 +24,7 @@ from library_tracker.parsers.library import (
 )
 from library_tracker.progress import log
 from library_tracker.repositories.library_matches import (
+    forget_editions_missing_from_merkliste,
     get_catalog_hits,
     get_edition_isbns,
     get_editions_to_memorize,
@@ -268,6 +269,12 @@ def add_matches_to_merkliste(
     known_media = set(existing_media_numbers)
     results: list[tuple[str, str, str]] = []
     with open_database() as connection:
+        if known_media:
+            # An edition that was added once but is gone from the Merkliste (deleted by
+            # hand or by mistake) is added again. Skipped when the Merkliste read shows
+            # no copy numbers at all, which rather means the read went wrong.
+            for missing in forget_editions_missing_from_merkliste(connection, known_media):
+                progress(f"  Nicht mehr auf der Merkliste, wird neu gesetzt: {missing}")
         for reado_isbn, edition_isbn in _editions_to_memorize(connection):
             client = client or LibraryClient.login()
             title: str | None = None

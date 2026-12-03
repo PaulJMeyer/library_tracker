@@ -340,7 +340,7 @@ Orchestrates cached external metadata work:
 - direct catalog search for one ISBN
 - prioritized matching for one active READO wishlist book
 - `match_wishlist_books`: incremental search for all editions of all wishlist books (15 new ISBNs per book and run, books without a hit first, at most 150 ISBNs per run for further editions, recheck misses after 30 days)
-- `add_matches_to_merkliste`: open each found edition's catalog hit and follow only its "in die Merkliste" link; skips catalog records already on the Merkliste (copy numbers, title as fallback) and e-book-only records (status `ebook`). English editions are only added when the catalog has no other edition that is not e-book only; once an edition turns out to be e-book only, the English editions of that book are tried in the same run
+- `add_matches_to_merkliste`: open each found edition's catalog hit and follow only its "in die Merkliste" link; skips catalog records already on the Merkliste (copy numbers, title as fallback) and e-book-only records (status `ebook`). English editions are only added when the catalog has no other edition that is not e-book only; once an edition turns out to be e-book only, the English editions of that book are tried in the same run. Before adding, editions marked `added`/`already_listed` whose copy numbers are no longer on the Merkliste are reset, so they are added again
 - `build_match_report`: diagnostic report from stored state
 
 ### `services/merkliste_cleanup.py`

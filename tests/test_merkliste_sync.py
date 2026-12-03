@@ -463,3 +463,35 @@ def test_ebook_does_not_keep_the_english_print_edition_off_the_merkliste(db: Pat
     ]
     assert client.add_to_memorize_list.call_count == 1
     assert add_matches_to_merkliste([], client, progress=lambda _: None) == []
+
+
+def test_edition_gone_from_the_merkliste_is_added_again(db: Path) -> None:
+    from library_tracker.repositories.library_matches import (
+        save_catalog_edition,
+        save_edition_memorize_result,
+    )
+    from library_tracker.services.library_matching import add_matches_to_merkliste
+
+    connection = get_connection(db)
+    save_catalog_edition(connection, "9781111111111", "9781111111111", "reado", "now")
+    save_edition_memorize_result(
+        connection, "9781111111111", "9781111111111", "added", "Der Adept des Assassinen", ["A1"], "then"
+    )
+    connection.close()
+
+    client = Mock(spec=LibraryClient)
+    client.search_catalog_by_isbn.return_value = ["https://opac/hit"]
+    client.get_page.return_value = (SINGLE_HIT + _copies_html("A1"), BASE)
+
+    # Still on the Merkliste: nothing to do.
+    assert add_matches_to_merkliste([], client, existing_media_numbers=["A1", "Z9"], progress=lambda _: None) == []
+    # Gone (only another record is listed): added again.
+    results = add_matches_to_merkliste([], client, existing_media_numbers=["Z9"], progress=lambda _: None)
+    assert results == [("9781111111111", "Der Adept des Assassinen", "added")]
+    # Without any copy numbers the read is not trusted and nothing is reset.
+    connection = get_connection(db)
+    save_edition_memorize_result(
+        connection, "9781111111111", "9781111111111", "added", None, [], "then"
+    )
+    connection.close()
+    assert add_matches_to_merkliste([], client, progress=lambda _: None) == []
