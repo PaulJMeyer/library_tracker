@@ -94,3 +94,22 @@ def test_failed_send_is_retried_next_run(tmp_path: Path) -> None:
             pass
 
     assert _run(tmp_path, _report()).send_message.call_count == 1
+
+
+def test_fingerprint_changes_daily_while_a_loan_is_due() -> None:
+    from library_tracker.models import Loan
+
+    loan: Loan = {
+        "title": "Beispielroman",
+        "author": "",
+        "media_number": "",
+        "signature": "",
+        "branch": "",
+        "borrowed_since": None,
+        "due_date": "05.12.2026",
+        "renewal_note": "",
+    }
+    first = format_telegram_message([], datetime.date(2026, 12, 2), loans=[loan])
+    second = format_telegram_message([], datetime.date(2026, 12, 3), loans=[loan])
+
+    assert overview_fingerprint(first) != overview_fingerprint(second)

@@ -358,6 +358,7 @@ def _run_sync(*, telegram: bool, always: bool = False) -> int:
         else:
             message = format_telegram_message(
                 report.scrape["items"],
+                loans=report.scrape["loans"],
                 added_titles=report.added_titles,
                 warnings=report.warnings,
                 review_titles=report.review_titles,
@@ -427,7 +428,7 @@ def _run_scrape(*, telegram: bool) -> int:
     result = scrape_library()
     print_scrape_result(result)
     if client is not None:
-        client.send_message(format_telegram_message(result["items"]))
+        client.send_message(format_telegram_message(result["items"], loans=result["loans"]))
         print("Telegram overview sent.")
     return 0
 

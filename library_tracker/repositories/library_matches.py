@@ -169,6 +169,8 @@ def get_editions_to_memorize(connection: sqlite3.Connection) -> list[tuple[str, 
     """(reado_isbn, edition isbn) of active wishlist editions not yet on the Merkliste.
 
     English editions only count when no other edition of the book is in the catalog.
+    E-book-only editions do not count as such an edition: they are never put on the
+    Merkliste, so they must not keep an English print edition off it.
     """
     return [
         (str(reado_isbn), str(isbn))
@@ -184,6 +186,7 @@ def get_editions_to_memorize(connection: sqlite3.Connection) -> list[tuple[str, 
                       SELECT 1 FROM catalog_editions AS other
                       WHERE other.reado_isbn = ce.reado_isbn
                         AND other.source != 'openlibrary_english'
+                        AND (other.memorize_status IS NULL OR other.memorize_status != 'ebook')
                   )
               )
             ORDER BY ce.reado_isbn,
@@ -198,6 +201,38 @@ def get_editions_to_memorize(connection: sqlite3.Connection) -> list[tuple[str, 
             """
         )
     ]
+
+
+def forget_editions_missing_from_merkliste(
+    connection: sqlite3.Connection, media_numbers_on_merkliste: set[str]
+) -> list[str]:
+    """Editions of active wishlist books that were put on the Merkliste (or found there)
+    but whose catalog record is no longer on it lose that status, so they are added again.
+
+    Only editions with stored copy numbers are checked: without them it is unclear
+    which Merkliste entry belongs to the edition. Returns the catalog titles reset."""
+    rows = connection.execute(
+        f"""
+        SELECT reado_isbn, isbn, catalog_title, media_numbers FROM catalog_editions
+        WHERE reado_isbn IN ({ACTIVE_WISHLIST_ISBNS_SQL})
+          AND memorize_status IN ('added', 'already_listed')
+          AND media_numbers IS NOT NULL AND media_numbers != ''
+        """
+    ).fetchall()
+    missing = [
+        (str(reado_isbn), str(isbn), str(title or isbn))
+        for reado_isbn, isbn, title, numbers in rows
+        if media_numbers_on_merkliste.isdisjoint(str(numbers).split())
+    ]
+    with connection:
+        connection.executemany(
+            """
+            UPDATE catalog_editions SET memorize_status = NULL, memorize_checked_at = NULL
+            WHERE reado_isbn = ? AND isbn = ?
+            """,
+            [(reado_isbn, isbn) for reado_isbn, isbn, _ in missing],
+        )
+    return [title for _, _, title in missing]
 
 
 def save_edition_memorize_result(
