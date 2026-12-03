@@ -52,6 +52,14 @@ READO_LIST_ENV_VARS: dict[ReadoListType, str] = {
 }
 
 
+# READO profile (user name such as "paulofrivia" or the profile URL). When set, the
+# list URLs are read from the public profile on every run, so lists whose ID
+# changed are found again and deleted lists are skipped instead of failing.
+READO_PROFILE_ENV_VAR = "READO_PROFILE"
+# Profile of the second account: its wishlist becomes the second wishlist.
+READO_SECOND_PROFILE_ENV_VAR = "READO_SECOND_PROFILE"
+
+
 class ConfigurationError(RuntimeError):
     """Raised when required local or CI configuration is missing."""
 
@@ -61,17 +69,6 @@ def require_env(name: str) -> str:
     if not value:
         raise ConfigurationError(f"{name} is not configured.")
     return value
-
-
-def configured_reado_list_types() -> tuple[ReadoListType, ...]:
-    """The wishlist plus every other READO list that has a URL configured."""
-    configured: list[ReadoListType] = ["wishlist"]
-    configured.extend(
-        list_type
-        for list_type in READO_LIST_TYPES
-        if list_type != "wishlist" and os.getenv(READO_LIST_ENV_VARS[list_type])
-    )
-    return tuple(configured)
 
 
 SECOND_WISHLIST_NAME_ENV_VAR = "READO_SECOND_WISHLIST_NAME"
@@ -88,6 +85,13 @@ def second_wishlist_heading() -> str:
     # German genitive: "Paulas", but "Klaus'" for names ending in an s sound.
     suffix = "'" if name[-1].lower() in "sßxz" else "s"
     return f"Von {name}{suffix} Wunschliste:"
+
+
+def reado_profile_url(value: str) -> str:
+    """Public profile URL from a READO user name or a pasted profile URL."""
+    value = value.strip().rstrip("/")
+    name = value.rsplit("/profile/", 1)[-1].split("?", 1)[0]
+    return f"{READO_BASE_URL}/de/profile/{name}"
 
 
 def get_reado_list_url(list_type: ReadoListType) -> str:

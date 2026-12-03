@@ -11,11 +11,7 @@ from library_tracker.clients.googlebooks import GoogleBooksError
 from library_tracker.clients.library import LibraryClient, LibraryClientError
 from library_tracker.clients.openlibrary import OpenLibraryError
 from library_tracker.clients.reado import ReadoError
-from library_tracker.config import (
-    READO_LIST_LABELS,
-    ConfigurationError,
-    configured_reado_list_types,
-)
+from library_tracker.config import READO_LIST_LABELS, ConfigurationError
 from library_tracker.database import open_database
 from library_tracker.models import ReadoListType, ScrapeResult
 from library_tracker.progress import log
@@ -36,6 +32,7 @@ from library_tracker.services.metadata import (
     resolve_openlibrary,
     sync_openlibrary_editions,
 )
+from library_tracker.services.reado_lists import plan_reado_lists
 from library_tracker.services.reado_sync import sync_lists
 from library_tracker.titles import merkliste_title_key
 
@@ -71,9 +68,9 @@ class SyncReport:
             return None
 
 
-def _sync_list(list_type: ReadoListType) -> int | None:
+def _sync_list(list_type: ReadoListType, url: str) -> int | None:
     """Sync one READO list. Returns how many books left it when it is now empty."""
-    entries, results = sync_lists(headless=True, list_types=(list_type,))
+    entries, results = sync_lists(headless=True, list_types=(list_type,), urls={list_type: url})
     if entries[list_type]:
         return None
     log(f"   Liste ist leer ({len(results[list_type]['removed_isbns'])} Bücher entfernt)")
@@ -106,9 +103,14 @@ def run_sync(
 
     # Each list on its own: one list that fails to load must not
     # keep the others from being updated.
-    for list_type in configured_reado_list_types():
+    log("== READO-Listen bestimmen")
+    plan = plan_reado_lists()
+    for note in plan.notes:
+        log(f"   {note}")
+    report.warnings.extend(plan.warnings)
+    for list_type, url in plan.ordered():
         label = READO_LIST_LABELS[list_type]
-        emptied = report.step(f"READO-Liste {label}", partial(_sync_list, list_type))
+        emptied = report.step(f"READO-Liste {label}", partial(_sync_list, list_type, url))
         if emptied:
             # A list that really is empty is fine, but one that just lost all its
             # books is worth a look (once: the next run starts from the empty list).
@@ -126,7 +128,7 @@ def run_sync(
     if report.scrape is None:
         return report
 
-    if "second_wishlist" in configured_reado_list_types():
+    if "second_wishlist" in plan.urls:
         titles = report.step("Zweite Wunschliste zuordnen", _wishlist_titles)
         if titles is not None:
             report.own_wishlist_titles, report.second_wishlist_titles = titles

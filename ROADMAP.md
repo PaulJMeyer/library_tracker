@@ -17,6 +17,7 @@ The daily run in the private runner reads READO, matches wishlist books against 
 ### READO and metadata
 
 - [x] public READO lists: wishlist, TBR, reading, completed, abandoned
+- [x] list links read from the public READO profile on every run (`READO_PROFILE`, `READO_SECOND_PROFILE`): changed list IDs are found again, deleted lists are skipped instead of failing the run (December 2026, after the "Abgebrochen" list disappeared)
 - [x] list membership stored separately from cached book metadata
 - [x] Open Library works and editions, Google Books fallback, title/author linking
 - [x] Deutsche Nationalbibliothek (SRU) for German editions and translations

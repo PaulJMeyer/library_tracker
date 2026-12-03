@@ -14,7 +14,6 @@ from library_tracker.clients.reado import ReadoError
 from library_tracker.clients.telegram import TelegramClient, TelegramError
 from library_tracker.config import (
     ConfigurationError,
-    configured_reado_list_types,
     get_telegram_settings,
     second_wishlist_heading,
 )
@@ -55,6 +54,7 @@ from library_tracker.services.metadata import (
     resolve_openlibrary,
     sync_openlibrary_editions,
 )
+from library_tracker.services.reado_lists import plan_reado_lists
 from library_tracker.services.reado_sync import sync_lists
 from library_tracker.services.sync import run_sync
 
@@ -189,10 +189,15 @@ def _run_loan_stats(*, top: int | None, min_days: int) -> int:
 
 
 def _run_reado(*, headless: bool, wishlist_only: bool) -> int:
-    list_types: tuple[ReadoListType, ...] = (
-        ("wishlist",) if wishlist_only else configured_reado_list_types()
-    )
-    entries, results = sync_lists(headless=headless, list_types=list_types)
+    plan = plan_reado_lists()
+    for note in plan.notes + plan.warnings:
+        print(note)
+    if wishlist_only:
+        plan.urls = {key: url for key, url in plan.urls.items() if key == "wishlist"}
+    list_types: tuple[ReadoListType, ...] = tuple(list_type for list_type, _ in plan.ordered())
+    if "wishlist" not in list_types:
+        return 1
+    entries, results = sync_lists(headless=headless, list_types=list_types, urls=plan.urls)
     total_new = {entry["isbn13"] for result in results.values() for entry in result["new_entries"]}
 
     for list_type in list_types:

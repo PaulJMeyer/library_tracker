@@ -46,6 +46,7 @@ library_tracker/
 │   └── services/
 │       ├── __init__.py
 │       ├── library_scrape.py
+│       ├── reado_lists.py
 │       ├── reado_sync.py
 │       ├── metadata.py
 │       ├── library_matching.py
@@ -72,6 +73,7 @@ library_tracker/
 │   ├── test_openlibrary.py
 │   ├── test_output.py
 │   ├── test_reado.py
+│   ├── test_reado_lists.py
 │   ├── test_repositories.py
 │   ├── test_services.py
 │   └── test_status.py
@@ -207,6 +209,7 @@ Playwright integration for public READO lists:
 - extracts ISBN-bearing book links
 - deduplicates entries
 - tells an empty list (page loaded, no redirect, READO says "keine Bücher"/"0 Bücher"/"Liste ist leer") from a list that failed to load (`ReadoError`)
+- `parse_profile_lists()` / `read_profile_lists()`: list URLs from a public profile page (section headings "Wishlist", "Stack", "Reading", "Read", "Abandoned"; "Favorites" is ignored)
 
 ### `clients/openlibrary.py`
 
@@ -333,6 +336,10 @@ Orchestrates the legacy library-wishlist workflow:
 4. persist all scraped copies/snapshots
 5. sort visible items (fully loaned titles are hidden, not removed)
 6. load current loans
+
+### `services/reado_lists.py`
+
+`plan_reado_lists()` decides which READO lists a run reads and from which URL. With `READO_PROFILE` the URLs come from the public profile, so a list whose ID changed is found again and a list the profile no longer shows is skipped (log note, no warning, memberships unchanged). `READO_SECOND_PROFILE` provides the second wishlist. The `READO_*_URL` variables are the fallback without a profile or when the profile cannot be read (then with a warning). A missing wishlist is a warning.
 
 ### `services/reado_sync.py`
 
