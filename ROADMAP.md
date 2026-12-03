@@ -31,6 +31,8 @@ The daily run in the private runner reads READO, matches wishlist books against 
 - [x] single volumes of multi-volume alternative editions go to "Bitte prüfen" instead
 - [x] remove books from the Merkliste once they are on a finished READO list (books still on a wishlist are kept, books back on a wishlist are added again)
 - [x] e-books are neither shown nor put on the Merkliste; e-book entries already there are removed
+- [x] wishlist editions that disappeared from the Merkliste (deleted by hand or by mistake) are added again on the next run
+- [x] an e-book-only edition no longer keeps an English print edition off the Merkliste (English editions are only skipped when another non-e-book edition is in the catalog)
 - [x] Telegram overview with available and orderable titles (with page counts), added and removed titles plus warnings
 - [x] Merkliste re-read in a fresh library session after adding or removing entries (the old session only returned the first page)
 - [x] failing steps become warnings, the rest of the run continues
