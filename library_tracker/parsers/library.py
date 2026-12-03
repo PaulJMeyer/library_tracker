@@ -236,15 +236,17 @@ def parse_memorize_page(html: str, cur_pos: int) -> MemorizePage:
         )
         if not isinstance(checkbox, Tag) or not isinstance(link, Tag):
             continue
-        entries.append(
-            {
-                "uuid": _tag_value(checkbox, "value"),
-                "availability_link": urljoin(
-                    LIBRARY_BASE_URL,
-                    _tag_value(link, "href"),
-                ),
-            }
-        )
+        entry: MemorizeEntry = {
+            "uuid": _tag_value(checkbox, "value"),
+            "availability_link": urljoin(
+                LIBRARY_BASE_URL,
+                _tag_value(link, "href"),
+            ),
+        }
+        field = _tag_value(checkbox, "name")
+        if field:
+            entry["field"] = field
+        entries.append(entry)
 
     return {
         "cur_pos": str(cur_pos),

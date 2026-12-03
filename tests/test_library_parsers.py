@@ -81,7 +81,7 @@ def test_parse_memorize_page() -> None:
       <input name="selectedMemorizeList" value=""><input name="displayType" value="short">
       <input name="CSId" value="test-csid">
       <div class="row border-bottom">
-        <input type="checkbox" value="uuid-1">
+        <input type="checkbox" name="selectedMemListentries[0]" value="uuid-1">
         <a href="/webOPACClient/availability.do?methodToCall=runMemorizeAvailability">Titel</a>
       </div>
     </form>
@@ -89,6 +89,7 @@ def test_parse_memorize_page() -> None:
     page = parse_memorize_page(html, 1)
     assert page["cs_id"] == "test-csid"
     assert page["entries"][0]["uuid"] == "uuid-1"
+    assert page["entries"][0]["field"] == "selectedMemListentries[0]"
     assert page["entries"][0]["availability_link"].startswith("https://opac.stabi-hb.de/")
 
 

@@ -88,44 +88,46 @@ class LibraryClient:
         The OPAC answers every delete request with HTTP 200, also when it ignored
         it (for example because the session is no longer on that Merkliste page).
         So each entry is deleted from a freshly loaded page that still shows it,
-        and the result is the state of the Merkliste after the deletes, not the
-        status code.
+        named by its own checkbox field on that page, and the result is the state
+        of the Merkliste after the deletes, not the status code.
 
         Every delete and the final check run in a new OPAC session: after other
         requests (availability pages) or a delete, paging through the Merkliste in
         the same session can stop after the first page, and an entry further down
-        would wrongly count as gone."""
+        would wrongly count as gone.
+
+        Raises LibraryClientError when other entries disappeared as well."""
         if not uuids:
             return True
+        before: set[str] = set()
         for uuid in uuids:
             self._relogin()
-            page = self._page_with_entry(uuid)
-            if page is not None:
-                self._delete_entries(page, [uuid])
+            pages = self.get_all_memorize_pages()
+            before.update(entry["uuid"] for page in pages for entry in page["entries"])
+            for page in pages:
+                for position, entry in enumerate(page["entries"]):
+                    if entry["uuid"] == uuid:
+                        field = entry.get("field") or f"selectedMemListentries[{position}]"
+                        self._delete_entry(page, field, uuid)
         self._relogin()
         remaining = {
             entry["uuid"] for page in self.get_all_memorize_pages() for entry in page["entries"]
         }
+        lost = before - remaining - set(uuids)
+        if lost:
+            raise LibraryClientError(
+                f"Beim Löschen sind {len(lost)} andere Merkliste-Einträge verschwunden."
+            )
         return remaining.isdisjoint(uuids)
 
-    def _page_with_entry(self, uuid: str) -> MemorizePage | None:
-        """The current Merkliste page that shows this entry, None when it is gone."""
-        for page in self.get_all_memorize_pages():
-            if any(entry["uuid"] == uuid for entry in page["entries"]):
-                return page
-        return None
-
-    def _delete_entries(self, page: MemorizePage, uuids: list[str]) -> None:
+    def _delete_entry(self, page: MemorizePage, field: str, uuid: str) -> None:
         params = {
             "methodToCall": "deleteSelectedEntries",
             "selectedMemorizeList": page["selected_memorize_list"],
             "displayType": page["display_type"],
             "curPos": page["cur_pos"],
             "CSId": page["cs_id"],
-            **{
-                f"selectedMemListentries[{index}]": uuid
-                for index, uuid in enumerate(uuids)
-            },
+            field: uuid,
         }
         _get(self.session, WISHLIST_URL, params=params)
 
