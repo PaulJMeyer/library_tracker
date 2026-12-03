@@ -244,10 +244,10 @@ def test_format_telegram_message_lists_only_available_and_orderable() -> None:
             "<b>📚 Merkliste – 24.11.2026</b>",
             "",
             "<b>Ausleihbar in der Zentralbibliothek (1)</b>",
-            "• Die Zeitmaschine <i>(1.OG Romane A-Z)</i>",
+            "• Die Zeitmaschine",
             "",
             "<b>Bestellbar aus anderen Zweigstellen (1)</b>",
-            "• Krieg &amp; Frieden <i>(Vahr)</i>",
+            "• Krieg &amp; Frieden",
         ]
     )
 
@@ -299,8 +299,8 @@ def test_format_telegram_message_puts_second_wishlist_in_own_section() -> None:
             "<b>📚 Merkliste – 27.11.2026</b>",
             "",
             "<b>Ausleihbar in der Zentralbibliothek (2)</b>",
-            "• Eigenes Buch <i>(1.OG Romane A-Z)</i>",
-            "• Gemeinsames Buch <i>(1.OG Romane A-Z)</i>",
+            "• Eigenes Buch",
+            "• Gemeinsames Buch",
             "",
             "<b>Bestellbar aus anderen Zweigstellen (0)</b>",
             "– keine –",
@@ -308,8 +308,8 @@ def test_format_telegram_message_puts_second_wishlist_in_own_section() -> None:
             "<b>Von Annas Wunschliste:</b>",
             "",
             "<b>Ausleihbar in der Zentralbibliothek (2)</b>",
-            "• Das zweite Buch <i>(1.OG Romane A-Z)</i>",
-            "• Gemeinsames Buch <i>(1.OG Romane A-Z)</i>",
+            "• Das zweite Buch",
+            "• Gemeinsames Buch",
             "",
             "<b>Bestellbar aus anderen Zweigstellen (0)</b>",
             "– keine –",
@@ -405,7 +405,7 @@ def test_format_telegram_item_shows_page_count() -> None:
         ],
     }
     line = format_telegram_item(item)  # type: ignore[arg-type]
-    assert line.startswith("• Nexus, 640 S. <i>(")
+    assert line == "• Nexus · 640 S."
 
 
 def test_merge_duplicate_items_shows_each_book_once() -> None:
@@ -468,7 +468,7 @@ def test_format_telegram_message_lists_duplicate_editions_once() -> None:
     message = format_telegram_message(items, today=datetime.date(2026, 11, 24))
 
     assert "<b>Ausleihbar in der Zentralbibliothek (1)</b>" in message
-    assert "• Der Beispielroman <i>(1.OG, 2.OG)</i>" in message
+    assert "• Der Beispielroman" in message
 
 
 def test_format_status_summary_lists_duplicate_editions_once() -> None:
@@ -586,3 +586,63 @@ def test_format_telegram_message_without_due_loans_has_no_reminder() -> None:
     )
 
     assert "Bald zurückgeben" not in message
+
+
+def test_format_telegram_message_sorts_by_pages_and_shortens_titles() -> None:
+    import datetime
+
+    from library_tracker.output import format_telegram_message
+
+    central = make_copy(
+        "ausleihbar", None, status="ausleihbar", branch="10-Zentralbibliothek / 1.OG Romane"
+    )
+    items = [
+        make_item("Ohne Seitenzahl", "ausleihbar", [central]),
+        {**make_item("¬Das dicke Buch : Roman", "ausleihbar", [central]), "pages": 800},
+        {**make_item("Das dünne Buch", "ausleihbar", [central]), "pages": 120},
+    ]
+
+    message = format_telegram_message(items, today=datetime.date(2026, 12, 3))  # type: ignore[arg-type]
+
+    assert (
+        "\n".join(
+            [
+                "• Das dünne Buch · 120 S.",
+                "• Das dicke Buch · 800 S.",
+                "• Ohne Seitenzahl",
+            ]
+        )
+        in message
+    )
+
+
+def test_format_telegram_message_marks_books_new_since_last_overview() -> None:
+    import datetime
+
+    from library_tracker.output import format_telegram_message, overview_book_keys
+
+    central = make_copy(
+        "ausleihbar", None, status="ausleihbar", branch="10-Zentralbibliothek / 1.OG Romane"
+    )
+    vahr = make_copy("ausleihbar", None, status="ausleihbar", branch="21-Vahr / Romane")
+    yesterday = [
+        make_item("Altes Buch", "ausleihbar", [central]),
+        make_item("Wandernder Band", "bestellbar", [vahr]),
+    ]
+    today = [
+        make_item("Altes Buch", "ausleihbar", [central]),
+        make_item("Wandernder Band", "ausleihbar", [central]),
+        make_item("Frisches Buch", "bestellbar", [vahr]),
+    ]
+
+    message = format_telegram_message(
+        today,
+        today=datetime.date(2026, 12, 3),
+        previous_books=set(overview_book_keys(yesterday)),
+    )
+
+    assert "• Altes Buch\n" in message
+    assert "• 🆕 Wandernder Band" in message
+    assert "• 🆕 Frisches Buch" in message
+    unmarked = format_telegram_message(today, today=datetime.date(2026, 12, 3))
+    assert "🆕" not in unmarked

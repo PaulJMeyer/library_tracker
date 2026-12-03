@@ -152,6 +152,7 @@ Formatting only, no network or database access:
 
 - console and Markdown output of the library scrape
 - `merge_duplicate_items()`: shows each book once when several editions are on the Merkliste (same title key and same numbers such as "Band 2", so series volumes stay separate)
+- `format_telegram_message()`: one line per book (`short_title()` without subtitle, page count), sorted by page count with books without a count last; books whose `overview_book_key()` (status + title key) is missing from the last sent overview get 🆕
 - `due_soon_loans()` / `format_loan_reminders()`: loans due within 3 days (overdue included), shown first as "Bald zurückgeben" with a daily countdown ("fällig morgen", "in 2 Tagen")
 - `format_telegram_message()`: HTML overview with the loan reminder, "Ausleihbar", "Bestellbar" (both with page counts), added/removed titles, "Bitte prüfen", warnings and the optional second-wishlist section
 - `format_match_report()` for `match-report`
@@ -340,7 +341,7 @@ State of the Merkliste cleanup per READO book (`removed`, `not_on_merkliste`, `n
 
 ### `repositories/telegram_overviews.py`
 
-Fingerprint (hash) of the last Telegram overview per chat, so `sync --telegram` only sends when the overview changed. The date line does not count; the loan reminder counts down daily, so the overview is sent every day while a loan is due soon.
+Fingerprint (hash) of the last Telegram overview per chat, so `sync --telegram` only sends when the overview changed. The date line does not count; the loan reminder counts down daily, so the overview is sent every day while a loan is due soon. It also stores the books of the last sent overview (`books`, one `overview_book_key` per line), so the next overview marks books that are new in a section with 🆕. The fingerprint is taken from the message without markers.
 
 ## Services
 

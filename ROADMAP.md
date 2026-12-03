@@ -60,7 +60,8 @@ Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `comman
 
 - [x] send only when something changed (`--always` to force)
 - [ ] short weekly summary
-- [ ] mark titles that became available since the previous run ("neu")
+- [x] mark titles that are new in the overview since the last sent message (🆕; also when a book moves from Bestellbar to Ausleihbar; the marker alone does not trigger a resend)
+- [x] easier to read: one short line per book (no shelf or branch, subtitle dropped), sorted by page count, shortest first
 - [ ] "seltene Chance" ⭐: mark titles that are usually loaned but available today
   (loan quota per title from the daily availability snapshots)
 - [x] show the same work only once in the Telegram message when several editions are on the Merkliste (also in "Neu auf der Merkliste")

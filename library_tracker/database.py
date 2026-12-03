@@ -199,10 +199,13 @@ CREATE TABLE IF NOT EXISTS sync_runs (
     warnings TEXT NOT NULL DEFAULT ''
 );
 
+-- books: overview_book_key of each book in the last sent overview, one per line
+-- (NULL for overviews sent before the "neu" marker existed).
 CREATE TABLE IF NOT EXISTS telegram_overviews (
     chat_id TEXT PRIMARY KEY,
     fingerprint TEXT NOT NULL,
-    sent_at TEXT NOT NULL
+    sent_at TEXT NOT NULL,
+    books TEXT
 );
 """
 
@@ -247,6 +250,7 @@ def initialize_database(connection: sqlite3.Connection) -> None:
         _migrate_reado_list_memberships(connection)
         _migrate_library_matches_statuses(connection)
         _seed_catalog_editions(connection)
+        _migrate_telegram_overview_books(connection)
 
 
 def _get_table_columns(connection: sqlite3.Connection, table_name: str) -> set[str]:
@@ -271,6 +275,11 @@ def _migrate_library_matches_statuses(connection: sqlite3.Connection) -> None:
         )
         connection.execute(f"INSERT INTO {table} ({columns}) SELECT {columns} FROM {table}_old")
         connection.execute(f"DROP TABLE {table}_old")
+
+
+def _migrate_telegram_overview_books(connection: sqlite3.Connection) -> None:
+    if "books" not in _get_table_columns(connection, "telegram_overviews"):
+        connection.execute("ALTER TABLE telegram_overviews ADD COLUMN books TEXT")
 
 
 def _seed_catalog_editions(connection: sqlite3.Connection) -> None:
