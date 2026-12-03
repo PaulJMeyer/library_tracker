@@ -203,10 +203,60 @@ def _format_status_sections(items: list[Item]) -> list[str]:
     return lines
 
 
+LOAN_REMINDER_DAYS = 3
+
+
+def due_soon_loans(
+    loans: list[Loan], today: datetime.date, days: int = LOAN_REMINDER_DAYS
+) -> list[tuple[Loan, datetime.date]]:
+    """Loans due within `days` days from `today` (overdue ones included), earliest first.
+    Loans without a readable due date are skipped."""
+    due: list[tuple[Loan, datetime.date]] = []
+    for loan in loans:
+        if not loan["due_date"]:
+            continue
+        try:
+            due_date = datetime.datetime.strptime(loan["due_date"], "%d.%m.%Y").date()
+        except ValueError:
+            continue
+        if (due_date - today).days <= days:
+            due.append((loan, due_date))
+    return sorted(due, key=lambda entry: entry[1])
+
+
+def _due_label(due_date: datetime.date, today: datetime.date) -> str:
+    remaining = (due_date - today).days
+    date = due_date.strftime("%d.%m.")
+    if remaining < 0:
+        return f"überfällig seit {date}"
+    if remaining == 0:
+        return f"fällig heute ({date})"
+    if remaining == 1:
+        return f"fällig morgen ({date})"
+    return f"fällig in {remaining} Tagen ({date})"
+
+
+def format_loan_reminders(loans: list[Loan], today: datetime.date) -> list[str]:
+    """Telegram lines for loans due soon; empty when nothing is due.
+
+    The label counts down every day ("in 3 Tagen", "morgen", ...), so the overview
+    differs from the previous one and is sent daily while something is due."""
+    due = due_soon_loans(loans, today)
+    if not due:
+        return []
+    lines = ["", f"<b>⏰ Bald zurückgeben ({len(due)})</b>"]
+    lines.extend(
+        f"• {html.escape(strip_sort_markers(loan['title']))} – {_due_label(due_date, today)}"
+        for loan, due_date in due
+    )
+    return lines
+
+
 def format_telegram_message(
     items: list[Item],
     today: datetime.date | None = None,
     *,
+    loans: list[Loan] | None = None,
     added_titles: list[str] | None = None,
     warnings: list[str] | None = None,
     review_titles: list[str] | None = None,
@@ -219,9 +269,11 @@ def format_telegram_message(
 
     With `second_wishlist_titles` (catalog titles of books on the second READO
     wishlist) those titles get their own section under `second_wishlist_heading`.
-    They stay in the main section too when they are in `own_wishlist_titles`."""
+    They stay in the main section too when they are in `own_wishlist_titles`.
+    Loans due in the next days (`loans`) are listed first as a reminder."""
     today = today or datetime.date.today()
     lines = [f"<b>📚 Merkliste – {today.strftime('%d.%m.%Y')}</b>"]
+    lines.extend(format_loan_reminders(loans or [], today))
     items = merge_duplicate_items(items)
     own_items = items
     second_items: list[Item] = []
