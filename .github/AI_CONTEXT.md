@@ -54,7 +54,7 @@ Only active wishlist books get metadata.
 ## Daily pipeline (`services/sync.py`)
 
 ```text
-READO lists (one step per list)
+READO lists from the public profile (READO_PROFILE; fixed READO_*_URL links as fallback), one step per list
 → metadata for new wishlist books
 → incremental catalog search
 → read Merkliste

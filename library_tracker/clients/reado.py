@@ -4,10 +4,11 @@ import re
 from typing import cast
 from urllib.parse import parse_qs, urljoin, urlparse
 
+from bs4 import BeautifulSoup, Tag
 from playwright.sync_api import Page, TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 from library_tracker.config import READO_BASE_URL
-from library_tracker.models import ReadoListEntry
+from library_tracker.models import ReadoListEntry, ReadoListType
 
 # Headless Chromium announces itself as "HeadlessChrome", which some sites answer
 # with an empty page or a bot check. A normal desktop user agent avoids that.
@@ -17,6 +18,18 @@ BROWSER_USER_AGENT = (
 )
 BOOK_LINK_TIMEOUT_MS = 45_000
 
+LIST_PATH_PATTERN = re.compile(r"^/(?:de|en)/lists/[0-9a-f-]{36}$")
+# Section headings on a public READO profile (shown in English in every language)
+# and the list type they stand for. Other sections such as "Favorites" are ignored.
+PROFILE_SECTION_LIST_TYPES: dict[str, ReadoListType] = {
+    "wishlist": "wishlist",
+    "stack": "tbr",
+    "reading": "reading",
+    "read": "completed",
+    "abandoned": "abandoned",
+    "dropped": "abandoned",
+    "did not finish": "abandoned",
+}
 BOOK_PATH_PATTERN = re.compile(r"^/(?:de|en)/book/[^/?#]+/(?P<isbn>97[89]\d{10})/?$")
 # What READO shows on a list without books. Only a page that loaded normally and
 # says so counts as empty; anything else stays an error, because an empty list
@@ -167,5 +180,43 @@ def read_list(
                 page.wait_for_timeout(scroll_wait_ms)
 
             return entries
+        finally:
+            browser.close()
+
+
+def parse_profile_lists(html: str) -> dict[ReadoListType, str]:
+    """List URLs per list type from a public READO profile page.
+
+    Each list is a section heading followed by an "Alle" link to the list.
+    READO only shows lists that exist, so a missing type means there is no such list."""
+    soup = BeautifulSoup(html, "html.parser")
+    lists: dict[ReadoListType, str] = {}
+    for heading in soup.find_all(["h2", "h3"]):
+        list_type = PROFILE_SECTION_LIST_TYPES.get(" ".join(heading.get_text().split()).lower())
+        if list_type is None or list_type in lists or not isinstance(heading.parent, Tag):
+            continue
+        for link in heading.parent.find_all("a", href=True):
+            href = urljoin(READO_BASE_URL, str(link["href"]))
+            if LIST_PATH_PATTERN.match(urlparse(href).path):
+                lists[list_type] = href
+                break
+    return lists
+
+
+def read_profile_lists(profile_url: str, *, headless: bool = True) -> dict[ReadoListType, str]:
+    """Current list URLs of a public READO profile; raises ReadoError if it did not load."""
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=headless, channel="chromium")
+        page = browser.new_page(user_agent=BROWSER_USER_AGENT, locale="de-DE")
+        try:
+            response = page.goto(profile_url, wait_until="domcontentloaded", timeout=45_000)
+            status = response.status if response else None
+            try:
+                page.wait_for_selector('a[href*="/lists/"]', timeout=BOOK_LINK_TIMEOUT_MS)
+            except PlaywrightTimeoutError as exc:
+                raise ReadoError(
+                    f"No lists found on the READO profile ({_describe_page(page, status)})."
+                ) from exc
+            return parse_profile_lists(page.content())
         finally:
             browser.close()

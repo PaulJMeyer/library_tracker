@@ -13,9 +13,9 @@ public.
    *Settings → Secrets and variables → Actions*:
    - `LIBRARY_USERNAME`
    - `LIBRARY_PASSWORD`
-   - `READO_WISHLIST_URL` (required for `sync`)
-   - `READO_SECOND_WISHLIST_URL` (optional; the public wishlist URL of a second READO account, for example a partner's, including `?source=profile&userId=...`. Its books are searched and put on the same Merkliste and get their own Telegram section. The owner's name for the heading goes into `READO_SECOND_WISHLIST_NAME`, set directly in `daily.yml`.)
-   - `READO_TBR_URL`, `READO_READING_URL`, `READO_COMPLETED_URL`, `READO_ABANDONED_URL` (optional; books on these lists are removed from the Merkliste)
+   - `READO_PROFILE` (recommended; your READO user name, the last part of `https://reado.app/de/profile/<name>`. Every run reads the current list links from that public profile, so READO changing a list ID or deleting a list does not break the run.)
+   - `READO_SECOND_PROFILE` (optional; user name of a second READO account, for example a partner's. Its wishlist is searched and put on the same Merkliste and gets its own Telegram section. The owner's name for the heading goes into `READO_SECOND_WISHLIST_NAME`, set directly in `daily.yml`.)
+   - Fallback without a profile: `READO_WISHLIST_URL` (then required), `READO_SECOND_WISHLIST_URL`, `READO_TBR_URL`, `READO_READING_URL`, `READO_COMPLETED_URL`, `READO_ABANDONED_URL` (full public list URLs including `?source=profile&userId=...`). They are also used when the profile cannot be read. Books on TBR/reading/completed/abandoned are removed from the Merkliste.
    - `OPENLIBRARY_CONTACT_EMAIL`
    - `GOOGLE_BOOKS_API_KEY` (optional)
    - `TELEGRAM_BOT_TOKEN` (from @BotFather)
