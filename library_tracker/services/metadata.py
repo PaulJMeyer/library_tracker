@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
 import time
+from datetime import UTC, datetime
 
 from library_tracker.clients.dnb import DnbClient, DnbError
 from library_tracker.clients.googlebooks import GoogleBooksClient
@@ -32,9 +32,9 @@ def resolve_openlibrary() -> tuple[int, list[OpenLibraryResolution]]:
         isbns = get_unresolved_reado_isbns(connection)
         if not isbns:
             return 0, []
-        resolutions = OpenLibraryClient(
-            require_env("OPENLIBRARY_CONTACT_EMAIL")
-        ).resolve_isbns(isbns)
+        resolutions = OpenLibraryClient(require_env("OPENLIBRARY_CONTACT_EMAIL")).resolve_isbns(
+            isbns
+        )
         save_openlibrary_resolutions(connection, resolutions, _now())
         return len(isbns), resolutions
 
@@ -44,9 +44,7 @@ def resolve_googlebooks() -> tuple[int, list[GoogleBooksResolution]]:
         isbns = get_googlebooks_fallback_isbns(connection)
         if not isbns:
             return 0, []
-        resolutions = GoogleBooksClient(
-            require_env("GOOGLE_BOOKS_API_KEY")
-        ).resolve_isbns(isbns)
+        resolutions = GoogleBooksClient(require_env("GOOGLE_BOOKS_API_KEY")).resolve_isbns(isbns)
         save_googlebooks_resolutions(connection, resolutions, _now())
         return len(isbns), resolutions
 

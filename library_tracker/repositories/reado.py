@@ -11,9 +11,7 @@ def sync_reado_list(
     list_type: ReadoListType,
     checked_at: str,
 ) -> ReadoListSyncResult:
-    existing_isbns = {
-        str(row[0]) for row in connection.execute("SELECT isbn13 FROM reado_books")
-    }
+    existing_isbns = {str(row[0]) for row in connection.execute("SELECT isbn13 FROM reado_books")}
     active_isbns = {
         str(row[0])
         for row in connection.execute(
@@ -37,10 +35,7 @@ def sync_reado_list(
                 reado_url = excluded.reado_url,
                 last_seen_at = excluded.last_seen_at
             """,
-            [
-                (entry["isbn13"], entry["reado_url"], checked_at, checked_at)
-                for entry in entries
-            ],
+            [(entry["isbn13"], entry["reado_url"], checked_at, checked_at) for entry in entries],
         )
         connection.execute(
             "UPDATE reado_list_memberships SET is_active = 0 WHERE list_type = ?",
@@ -55,10 +50,7 @@ def sync_reado_list(
                 last_seen_at = excluded.last_seen_at,
                 is_active = 1
             """,
-            [
-                (entry["isbn13"], list_type, checked_at, checked_at)
-                for entry in entries
-            ],
+            [(entry["isbn13"], list_type, checked_at, checked_at) for entry in entries],
         )
 
     return {

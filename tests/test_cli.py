@@ -42,7 +42,8 @@ def test_scrape_with_telegram_sends_overview(monkeypatch) -> None:  # type: igno
 
 
 def test_scrape_with_telegram_fails_before_scraping_without_settings(
-    monkeypatch, capsys  # type: ignore[no-untyped-def]
+    monkeypatch,
+    capsys,  # type: ignore[no-untyped-def]
 ) -> None:
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
     monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
@@ -97,7 +98,11 @@ def test_metadata_and_report_commands_route_flags() -> None:
         assert main(["sync", "--telegram"]) == 0
     command.assert_called_once_with(telegram=True, always=False)
 
-    for name, func in (("match-books", "_run_match_books"), ("merkliste-add", "_run_merkliste_add"), ("merkliste-cleanup", "_run_merkliste_cleanup")):
+    for name, func in (
+        ("match-books", "_run_match_books"),
+        ("merkliste-add", "_run_merkliste_add"),
+        ("merkliste-cleanup", "_run_merkliste_cleanup"),
+    ):
         with patch(f"library_tracker.cli.{func}", return_value=0) as command:
             assert main([name]) == 0
         command.assert_called_once_with()

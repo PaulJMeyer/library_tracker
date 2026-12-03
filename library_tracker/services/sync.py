@@ -1,4 +1,5 @@
 """Daily pipeline: READO lists -> metadata -> catalog matches -> Merkliste -> overview."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -16,9 +17,8 @@ from library_tracker.config import (
     configured_reado_list_types,
 )
 from library_tracker.database import open_database
-from library_tracker.progress import log
-from library_tracker.titles import merkliste_title_key
 from library_tracker.models import ReadoListType, ScrapeResult
+from library_tracker.progress import log
 from library_tracker.repositories.library_matches import get_wishlist_catalog_titles
 from library_tracker.services.library_matching import (
     add_matches_to_merkliste,
@@ -37,6 +37,7 @@ from library_tracker.services.metadata import (
     sync_openlibrary_editions,
 )
 from library_tracker.services.reado_sync import sync_lists
+from library_tracker.titles import merkliste_title_key
 
 EXPECTED_ERRORS = (
     ConfigurationError,
@@ -145,7 +146,9 @@ def run_sync(
             report.warnings.append(f"{failed_removals} Titel nicht von der Merkliste entfernt")
 
     removed = {merkliste_title_key(title) for title in report.removed_titles}
-    existing = [title for title in scrape["all_titles"] if merkliste_title_key(title) not in removed]
+    existing = [
+        title for title in scrape["all_titles"] if merkliste_title_key(title) not in removed
+    ]
     existing_media = [
         number
         for entry in scrape["entries"]

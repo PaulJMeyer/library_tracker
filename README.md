@@ -192,15 +192,19 @@ TELEGRAM_CHAT_ID=...
 ## Development checks
 
 ```bash
+ruff check .
+ruff format --check .
 mypy
 python -m pytest --cov=library_tracker --cov-report=term-missing -v
 ```
+
+`ruff format .` formats the code (line length 100); the one-time reformat commit is listed in `.git-blame-ignore-revs`, so `git blame` skips it.
 
 The refactored test suite favors focused behavioral tests over maintaining a specific coverage percentage.
 
 ## Automation
 
-The public repository only runs CI (`mypy` and `pytest`) on pushes and pull requests.
+The public repository only runs CI (`ruff`, `mypy` and `pytest`) on pushes and pull requests.
 
 Scheduled runs that use personal credentials or produce personal data (library scrape, SQLite database, results overview) run in a separate private repository, so logs and artifacts are never public. See [docs/private-runner](docs/private-runner/README.md) for the workflow template and setup.
 

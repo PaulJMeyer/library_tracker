@@ -94,7 +94,9 @@ def test_failed_removal_is_retried_and_lookups_are_limited(db: Path) -> None:
 
     client.remove_entries.side_effect = None
     client.remove_entries.return_value = True
-    second = remove_finished_from_merkliste(entries, client, lookup_limit=0, progress=lambda _: None)
+    second = remove_finished_from_merkliste(
+        entries, client, lookup_limit=0, progress=lambda _: None
+    )
     assert second == [("9781111111111", "Babel", "removed")]
 
 
@@ -103,18 +105,31 @@ def test_book_back_on_wishlist_can_be_removed_again(db: Path) -> None:
 
     client = Mock(spec=LibraryClient)
     client.remove_entries.return_value = True
-    remove_finished_from_merkliste([_entry("Babel", "u1")], client, lookup_limit=0, progress=lambda _: None)
+    remove_finished_from_merkliste(
+        [_entry("Babel", "u1")], client, lookup_limit=0, progress=lambda _: None
+    )
 
     connection = get_connection(db)
-    connection.execute("INSERT INTO reado_list_memberships VALUES ('9781111111111', 'wishlist', 'f', 'l', 1)")
+    connection.execute(
+        "INSERT INTO reado_list_memberships VALUES ('9781111111111', 'wishlist', 'f', 'l', 1)"
+    )
     connection.commit()
     # On the wishlist again: not touched, and its old removal is forgotten.
-    assert remove_finished_from_merkliste([_entry("Babel", "u9")], client, lookup_limit=0, progress=lambda _: None) == []
-    connection.execute("UPDATE reado_list_memberships SET is_active = 0 WHERE list_type = 'wishlist'")
+    assert (
+        remove_finished_from_merkliste(
+            [_entry("Babel", "u9")], client, lookup_limit=0, progress=lambda _: None
+        )
+        == []
+    )
+    connection.execute(
+        "UPDATE reado_list_memberships SET is_active = 0 WHERE list_type = 'wishlist'"
+    )
     connection.commit()
     connection.close()
 
-    results = remove_finished_from_merkliste([_entry("Babel", "u9")], client, lookup_limit=0, progress=lambda _: None)
+    results = remove_finished_from_merkliste(
+        [_entry("Babel", "u9")], client, lookup_limit=0, progress=lambda _: None
+    )
     assert results == [("9781111111111", "Babel", "removed")]
 
 
@@ -128,14 +143,20 @@ def test_book_back_on_wishlist_is_put_on_the_merkliste_again(db: Path) -> None:
 
     connection = get_connection(db)
     save_catalog_edition(connection, "9781111111111", "9783000000001", "dnb", "now")
-    save_edition_memorize_result(connection, "9781111111111", "9783000000001", "added", "Babel", [], "now")
+    save_edition_memorize_result(
+        connection, "9781111111111", "9783000000001", "added", "Babel", [], "now"
+    )
     connection.close()
     client = Mock(spec=LibraryClient)
     client.remove_entries.return_value = True
-    remove_finished_from_merkliste([_entry("Babel", "u1")], client, lookup_limit=0, progress=lambda _: None)
+    remove_finished_from_merkliste(
+        [_entry("Babel", "u1")], client, lookup_limit=0, progress=lambda _: None
+    )
 
     connection = get_connection(db)
-    connection.execute("INSERT INTO reado_list_memberships VALUES ('9781111111111', 'second_wishlist', 'f', 'l', 1)")
+    connection.execute(
+        "INSERT INTO reado_list_memberships VALUES ('9781111111111', 'second_wishlist', 'f', 'l', 1)"
+    )
     connection.commit()
     remove_finished_from_merkliste([], client, lookup_limit=0, progress=lambda _: None)
 
@@ -155,13 +176,19 @@ def test_keeps_entries_of_a_wishlist_book_with_the_same_title(db: Path) -> None:
     connection = get_connection(db)
     _add_book(connection, "9785555555555", "second_wishlist")
     save_catalog_edition(connection, "9785555555555", "9783000000009", "dnb", "now")
-    save_edition_memorize_result(connection, "9785555555555", "9783000000009", "added", "Babel", ["M9"], "now")
+    save_edition_memorize_result(
+        connection, "9785555555555", "9783000000009", "added", "Babel", ["M9"], "now"
+    )
     connection.close()
     client = Mock(spec=LibraryClient)
     client.remove_entries.return_value = True
-    entries: list[MerklisteEntry] = [{"title": "Babel", "uuid": "u1", "page": PAGE, "media_numbers": ["M9"]}]
+    entries: list[MerklisteEntry] = [
+        {"title": "Babel", "uuid": "u1", "page": PAGE, "media_numbers": ["M9"]}
+    ]
 
-    results = remove_finished_from_merkliste(entries, client, lookup_limit=0, progress=lambda _: None)
+    results = remove_finished_from_merkliste(
+        entries, client, lookup_limit=0, progress=lambda _: None
+    )
 
     assert ("9781111111111", "Babel", "not_on_merkliste") in results
     client.remove_entries.assert_not_called()
@@ -189,7 +216,9 @@ def test_removes_every_edition_of_a_finished_book(db: Path) -> None:
         _entry("Wunschbuch", "u3"),
     ]
 
-    results = remove_finished_from_merkliste(entries, client, lookup_limit=0, progress=lambda _: None)
+    results = remove_finished_from_merkliste(
+        entries, client, lookup_limit=0, progress=lambda _: None
+    )
 
     assert results[:2] == [
         ("9781111111111", "Babel", "removed"),
@@ -205,7 +234,9 @@ def test_removes_ebook_entries() -> None:
     client.remove_entries.return_value = True
     ebook: MerklisteEntry = {"title": "Ein E-Book", "uuid": "u1", "page": PAGE, "ebook": True}
 
-    results = remove_ebooks_from_merkliste([ebook, _entry("Buch", "u2")], client, progress=lambda _: None)
+    results = remove_ebooks_from_merkliste(
+        [ebook, _entry("Buch", "u2")], client, progress=lambda _: None
+    )
 
     assert results == [("", "Ein E-Book", "removed")]
     client.remove_entries.assert_called_once_with(PAGE, ["u1"])

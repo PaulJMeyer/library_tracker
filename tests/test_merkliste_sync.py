@@ -101,9 +101,9 @@ def test_match_wishlist_books_continues_with_next_isbns_each_run(db: Path) -> No
     assert second["new_editions"] == 2
 
     connection = get_connection(db)
-    assert connection.execute("SELECT reado_isbn, matched_isbn, source FROM library_matches").fetchall() == [
-        ("9781111111111", "9783000000016", "dnb")
-    ]
+    assert connection.execute(
+        "SELECT reado_isbn, matched_isbn, source FROM library_matches"
+    ).fetchall() == [("9781111111111", "9783000000016", "dnb")]
     assert connection.execute(
         "SELECT reado_isbn, isbn FROM catalog_editions ORDER BY isbn"
     ).fetchall() == [("9781111111111", "9783000000016"), ("9781111111111", "9783000000018")]
@@ -134,7 +134,10 @@ def test_matched_books_search_further_editions_within_budget(db: Path) -> None:
 
 
 def test_all_editions_are_added_but_same_record_only_once(db: Path) -> None:
-    from library_tracker.repositories.library_matches import save_catalog_edition, save_library_match
+    from library_tracker.repositories.library_matches import (
+        save_catalog_edition,
+        save_library_match,
+    )
     from library_tracker.services.library_matching import add_matches_to_merkliste
 
     connection = get_connection(db)
@@ -200,7 +203,9 @@ def test_copy_numbers_are_read_from_the_copies_tab(db: Path) -> None:
     )
     pages = {
         "https://opac/hit/9781111111111": SINGLE_HIT + tab_link,
-        "https://opac.stabi-hb.de/webOPACClient/singleHit.do?methodToCall=activateTab&tab=showExemplarActive": _copies_html("X1"),
+        "https://opac.stabi-hb.de/webOPACClient/singleHit.do?methodToCall=activateTab&tab=showExemplarActive": _copies_html(
+            "X1"
+        ),
     }
     client = Mock(spec=LibraryClient)
     client.search_catalog_by_isbn.side_effect = lambda isbn: [f"https://opac/hit/{isbn}"]
@@ -245,7 +250,9 @@ def test_add_matches_to_merkliste_adds_skips_and_retries(db: Path) -> None:
     client = Mock(spec=LibraryClient)
     client.search_catalog_by_isbn.side_effect = lambda isbn: [f"https://opac/hit/{isbn}"]
     client.get_page.side_effect = lambda url: (
-        SINGLE_HIT if url.endswith("9783000000001") else SINGLE_HIT.replace("Der Adept des Assassinen", "Schon da"),
+        SINGLE_HIT
+        if url.endswith("9783000000001")
+        else SINGLE_HIT.replace("Der Adept des Assassinen", "Schon da"),
         BASE,
     )
 
@@ -391,7 +398,9 @@ def test_ebook_only_hits_are_not_added(db: Path) -> None:
     connection = get_connection(db)
     save_library_match(connection, "9781111111111", "9783000000001", "dnb", "now")
     connection.close()
-    ebook_hit = SINGLE_HIT + _copies_html("E1").replace("10-Zentralbibliothek", "80-Online-Zweigstelle")
+    ebook_hit = SINGLE_HIT + _copies_html("E1").replace(
+        "10-Zentralbibliothek", "80-Online-Zweigstelle"
+    )
     client = Mock(spec=LibraryClient)
     client.search_catalog_by_isbn.return_value = ["https://opac/hit"]
     client.get_page.return_value = (ebook_hit, BASE)

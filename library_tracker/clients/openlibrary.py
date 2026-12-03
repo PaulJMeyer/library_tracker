@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 import time
 from collections import defaultdict
 from collections.abc import Iterable
@@ -8,7 +7,6 @@ from collections.abc import Iterable
 import requests
 
 from library_tracker.isbn import is_german_language_isbn, isbn10_to_isbn13, normalize_isbn
-from library_tracker.titles import normalize_title, strip_sort_markers
 from library_tracker.models import (
     EditionLanguage,
     OpenLibraryEdition,
@@ -17,6 +15,7 @@ from library_tracker.models import (
     OpenLibraryResolutionStatus,
     PrintStatus,
 )
+from library_tracker.titles import normalize_title
 
 OPENLIBRARY_BASE_URL = "https://openlibrary.org"
 OPENLIBRARY_SEARCH_URL = f"{OPENLIBRARY_BASE_URL}/search.json"
@@ -68,9 +67,7 @@ def authors_match(wanted: list[str], found: object) -> bool:
         return False
     found_text = " ".join(str(name) for name in found).casefold()
     return any(
-        (last := surname(name).casefold()) and last in found_text
-        for name in wanted
-        if name.strip()
+        (last := surname(name).casefold()) and last in found_text for name in wanted if name.strip()
     )
 
 
@@ -109,7 +106,7 @@ def _normalize_work_key(key: str) -> str:
 
 def _chunks(values: list[str], size: int) -> Iterable[list[str]]:
     for index in range(0, len(values), size):
-        yield values[index:index + size]
+        yield values[index : index + size]
 
 
 class OpenLibraryClient:
@@ -152,8 +149,7 @@ class OpenLibraryClient:
         work_keys = {
             _normalize_work_key(key)
             for work in works
-            if isinstance(work, dict)
-            and isinstance((key := work.get("key")), str)
+            if isinstance(work, dict) and isinstance((key := work.get("key")), str)
         }
 
         if not work_keys:
@@ -209,7 +205,11 @@ class OpenLibraryClient:
             key = doc.get("key")
             title = doc.get("title")
             doc_isbns = doc.get("isbn", [])
-            if not isinstance(key, str) or not isinstance(title, str) or not isinstance(doc_isbns, list):
+            if (
+                not isinstance(key, str)
+                or not isinstance(title, str)
+                or not isinstance(doc_isbns, list)
+            ):
                 continue
 
             for isbn in requested.intersection(str(value) for value in doc_isbns):
@@ -230,9 +230,7 @@ class OpenLibraryClient:
                 )
             else:
                 work_key, title = next(iter(unique.items()))
-                resolutions.append(
-                    _resolution(isbn, "resolved", work_key=work_key, title=title)
-                )
+                resolutions.append(_resolution(isbn, "resolved", work_key=work_key, title=title))
         return resolutions
 
     def search_work(self, title: str, authors: list[str]) -> tuple[str, str] | None:

@@ -2,6 +2,7 @@
 
 Foundation for the planned "seltene Chance" marker (usually loaned, free today)
 and a Telegram command for the most loaned titles."""
+
 from __future__ import annotations
 
 from collections import defaultdict
@@ -65,7 +66,12 @@ def compute_loan_statistics(
             }
         )
     statistics.sort(
-        key=lambda stat: (-stat["loan_quota"], -stat["unavailable_quota"], -stat["days"], stat["title"])
+        key=lambda stat: (
+            -stat["loan_quota"],
+            -stat["unavailable_quota"],
+            -stat["days"],
+            stat["title"],
+        )
     )
     return statistics
 

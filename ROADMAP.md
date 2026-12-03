@@ -95,7 +95,7 @@ automatically (e.g. a careful title/author search with "Bitte prüfen").
 - [x] `status` command with database statistics (books, matches, open ISBNs, last run; runs are logged in `sync_runs`)
 - [x] code cleanup after the November merges: `open_database()`, one progress logger, title helpers in `titles.py`, shared wishlist SQL
 - [ ] structured logging for the scheduled run
-- [ ] `ruff` for formatting and linting in CI
+- [x] `ruff` for formatting and linting in CI
 
 ### P3 — Portfolio polish
 

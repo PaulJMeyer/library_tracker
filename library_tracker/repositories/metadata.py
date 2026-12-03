@@ -6,7 +6,6 @@ import sqlite3
 from library_tracker.config import WISHLIST_TYPES_SQL
 from library_tracker.models import GoogleBooksResolution, OpenLibraryEdition, OpenLibraryResolution
 
-
 # Metadata is only needed to find library editions of wishlist books (both wishlists), so books
 # that are only on TBR/reading/completed/abandoned lists are not looked up.
 ON_ACTIVE_WISHLIST = f"""
