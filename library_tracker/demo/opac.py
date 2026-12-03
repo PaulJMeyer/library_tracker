@@ -67,7 +67,7 @@ class DemoLibraryClient(LibraryClient):
         details += f"<div>Umfang</div><div>{record.pages} S.</div></body></html>"
         return details, self._record_html(record, memorize_link=False)
 
-    def remove_entries(self, page: MemorizePage, uuids: list[str]) -> bool:
+    def remove_entries(self, uuids: list[str]) -> bool:
         removed = [record_id for uuid, record_id in self.merkliste if uuid in uuids]
         self.merkliste = [(uuid, rid) for uuid, rid in self.merkliste if uuid not in uuids]
         self.actions.extend(f"entfernt: {self.records[rid].title}" for rid in removed)
