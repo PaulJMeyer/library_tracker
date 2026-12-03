@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -26,11 +26,13 @@ from library_tracker.output import (
     format_loan_statistics,
     format_match_report,
     format_telegram_message,
+    overview_book_keys,
     print_scrape_result,
 )
 from library_tracker.repositories.availability import get_copy_history
 from library_tracker.repositories.status import finish_sync_run, get_database_status, start_sync_run
 from library_tracker.repositories.telegram_overviews import (
+    get_last_books,
     get_last_fingerprint,
     overview_fingerprint,
     save_fingerprint,
@@ -320,16 +322,25 @@ def _run_merkliste_cleanup() -> int:
     return 0
 
 
-def _send_overview_if_changed(client: TelegramClient, message: str, *, always: bool) -> bool:
+def _send_overview_if_changed(
+    client: TelegramClient,
+    render: Callable[[set[str] | None], str],
+    books: list[str],
+    *,
+    always: bool,
+) -> bool:
     """Send the overview unless it equals the last one sent (ignoring the date).
 
+    `render(previous_books)` builds the message; books not in the last sent overview
+    are marked new. The fingerprint is taken from the message without markers, so
+    the marker alone never makes an overview count as changed.
     Messages with warnings are always sent. Returns whether a message was sent."""
-    fingerprint = overview_fingerprint(message)
+    fingerprint = overview_fingerprint(render(None))
     with open_database() as connection:
         if not always and get_last_fingerprint(connection, client.chat_id) == fingerprint:
             return False
-        client.send_message(message)
-        save_fingerprint(connection, client.chat_id, fingerprint)
+        client.send_message(render(get_last_books(connection, client.chat_id)))
+        save_fingerprint(connection, client.chat_id, fingerprint, books)
     return True
 
 
@@ -383,18 +394,28 @@ def _run_sync(*, telegram: bool, always: bool = False) -> int:
             )
             print("Telegram warning sent.")
         else:
-            message = format_telegram_message(
-                report.scrape["items"],
-                loans=report.scrape["loans"],
-                added_titles=report.added_titles,
-                warnings=report.warnings,
-                review_titles=report.review_titles,
-                removed_titles=report.removed_titles,
-                second_wishlist_titles=report.second_wishlist_titles,
-                own_wishlist_titles=report.own_wishlist_titles,
-                second_wishlist_heading=second_wishlist_heading(),
-            )
-            if _send_overview_if_changed(client, message, always=always or bool(report.warnings)):
+            scrape = report.scrape
+
+            def render(previous_books: set[str] | None) -> str:
+                return format_telegram_message(
+                    scrape["items"],
+                    loans=scrape["loans"],
+                    added_titles=report.added_titles,
+                    warnings=report.warnings,
+                    review_titles=report.review_titles,
+                    removed_titles=report.removed_titles,
+                    second_wishlist_titles=report.second_wishlist_titles,
+                    own_wishlist_titles=report.own_wishlist_titles,
+                    second_wishlist_heading=second_wishlist_heading(),
+                    previous_books=previous_books,
+                )
+
+            if _send_overview_if_changed(
+                client,
+                render,
+                overview_book_keys(scrape["items"]),
+                always=always or bool(report.warnings),
+            ):
                 print("Telegram overview sent.")
             else:
                 print("Overview unchanged since the last Telegram message, nothing sent.")

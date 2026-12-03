@@ -26,8 +26,8 @@ def test_demo_runs_the_library_steps_offline(tmp_path: Path) -> None:
     text = telegram_preview(message)
     assert "Ausleihbar in der Zentralbibliothek (2)" in text
     # Two editions on the Merkliste, one line in the overview.
-    assert text.count("• Die Kartografin der Nebelinseln, 412 S.") == 1
-    assert "• Kaffee mit Ada, 236 S. (Vegesack)" in text
+    assert text.count("• Die Kartografin der Nebelinseln · 412 S.") == 1
+    assert "• Kaffee mit Ada · 236 S." in text
     assert "Stadt unter dem Eis" not in text  # only the reference copy is free
     # The demo database was used, the real one stays untouched.
     with get_connection(database) as connection:

@@ -16,7 +16,6 @@ from library_tracker.models import (
     MatchReportRow,
     ScrapeResult,
 )
-from library_tracker.parsers.library import is_lendable_location, is_orderable
 from library_tracker.titles import merkliste_title_key, strip_sort_markers
 
 STATUS_LABELS = {
@@ -163,44 +162,67 @@ TELEGRAM_HEADINGS = {
     "ausleihbar": "Ausleihbar in der Zentralbibliothek",
     "bestellbar": "Bestellbar aus anderen Zweigstellen",
 }
-BRANCH_PREFIX_PATTERN = re.compile(r"^\d+-")
-
-
-def _branch_name(branch: str) -> str:
-    """'21-Vahr / Geschichte' -> 'Vahr'."""
-    return BRANCH_PREFIX_PATTERN.sub("", branch.split("/", 1)[0].strip())
-
-
-def _shelf(branch: str) -> str:
-    """'10-Zentralbibliothek / 2.OG Dom-Flügel' -> '2.OG Dom-Flügel'."""
-    parts = branch.split("/", 1)
-    return parts[1].strip() if len(parts) == 2 else ""
+NEW_MARKER = "🆕"
+SUBTITLE_PATTERN = re.compile(r"\s*:.*$")
 
 
 def _unique(values: list[str]) -> list[str]:
     return list(dict.fromkeys(value for value in values if value))
 
 
-def format_telegram_item(item: Item) -> str:
-    title = html.escape(strip_sort_markers(item["title"]))
-    available = [copy for copy in item["copies"] if copy["status"] == "ausleihbar"]
-    if item["overall_status"] == "ausleihbar":
-        places = _unique(
-            [_shelf(c["branch"]) for c in available if c["is_central"] and is_lendable_location(c)]
-        )
-    else:
-        places = _unique([_branch_name(c["branch"]) for c in item["copies"] if is_orderable(c)])
-    pages = f", {item['pages']} S." if item.get("pages") else ""
-    suffix = f" <i>({html.escape(', '.join(places))})</i>" if places else ""
-    return f"• {title}{pages}{suffix}"
+def overview_book_key(item: Item) -> str:
+    """Key of a book in one section of the overview, e.g. 'ausleihbar|zeitmaschine|'.
+
+    The status is part of the key, so a book moving from Bestellbar to Ausleihbar
+    counts as new in the overview."""
+    title_key, numbers = _book_key(item["title"])
+    return f"{item['overall_status']}|{title_key}|{' '.join(numbers)}"
 
 
-def _format_status_sections(items: list[Item]) -> list[str]:
+def overview_book_keys(items: list[Item]) -> list[str]:
+    """Keys of all books shown under Ausleihbar or Bestellbar, sorted."""
+    return sorted(
+        {
+            overview_book_key(item)
+            for item in merge_duplicate_items(items)
+            if item["overall_status"] in SUMMARY_STATUSES
+        }
+    )
+
+
+def short_title(title: str) -> str:
+    """Title without sort markers and without a subtitle after ':'."""
+    stripped = strip_sort_markers(title)
+    return SUBTITLE_PATTERN.sub("", stripped) or stripped
+
+
+def format_telegram_item(item: Item, *, new: bool = False) -> str:
+    title = html.escape(short_title(item["title"]))
+    marker = f"{NEW_MARKER} " if new else ""
+    pages = f" · {item['pages']} S." if item.get("pages") else ""
+    return f"• {marker}{title}{pages}"
+
+
+def _page_sort_key(item: Item) -> tuple[int, int]:
+    """Shortest books first, books without page count last."""
+    pages = item.get("pages")
+    return (0, pages) if pages else (1, 0)
+
+
+def _format_status_sections(items: list[Item], previous_books: set[str] | None = None) -> list[str]:
     lines: list[str] = []
     for status in SUMMARY_STATUSES:
-        matching = [item for item in items if item["overall_status"] == status]
+        matching = sorted(
+            (item for item in items if item["overall_status"] == status), key=_page_sort_key
+        )
         lines.extend(["", f"<b>{TELEGRAM_HEADINGS[status]} ({len(matching)})</b>"])
-        lines.extend(format_telegram_item(item) for item in matching)
+        lines.extend(
+            format_telegram_item(
+                item,
+                new=previous_books is not None and overview_book_key(item) not in previous_books,
+            )
+            for item in matching
+        )
         if not matching:
             lines.append("– keine –")
     return lines
@@ -267,13 +289,16 @@ def format_telegram_message(
     second_wishlist_titles: list[str] | None = None,
     own_wishlist_titles: list[str] | None = None,
     second_wishlist_heading: str = "Von der zweiten Wunschliste:",
+    previous_books: set[str] | None = None,
 ) -> str:
     """Telegram overview of available Merkliste titles.
 
     With `second_wishlist_titles` (catalog titles of books on the second READO
     wishlist) those titles get their own section under `second_wishlist_heading`.
     They stay in the main section too when they are in `own_wishlist_titles`.
-    Loans due in the next days (`loans`) are listed first as a reminder."""
+    Loans due in the next days (`loans`) are listed first as a reminder.
+    Books whose `overview_book_key` is not in `previous_books` (the books of the
+    last sent overview) are marked as new; without `previous_books` nothing is."""
     today = today or datetime.date.today()
     lines = [f"<b>📚 Merkliste – {today.strftime('%d.%m.%Y')}</b>"]
     lines.extend(format_loan_reminders(loans or [], today))
@@ -291,10 +316,10 @@ def format_telegram_message(
             or merkliste_title_key(item["title"]) not in second
         ]
         second_items = [item for item in items if merkliste_title_key(item["title"]) in second]
-    lines.extend(_format_status_sections(own_items))
+    lines.extend(_format_status_sections(own_items, previous_books))
     if second_wishlist_titles is not None:
         lines.extend(["", f"<b>{html.escape(second_wishlist_heading)}</b>"])
-        lines.extend(_format_status_sections(second_items))
+        lines.extend(_format_status_sections(second_items, previous_books))
     for heading, titles in (
         ("Neu auf der Merkliste", added_titles),
         ("Von der Merkliste entfernt", removed_titles),

@@ -36,11 +36,11 @@ So sähe die Telegram-Nachricht aus:
 📚 Merkliste – 02.12.2026
 
 Ausleihbar in der Zentralbibliothek (2)
-• Die Kartografin der Nebelinseln, 412 S. (2.OG Romane)
-• Sterne über der Weser, 290 S. (2.OG Romane)
+• Sterne über der Weser · 290 S.
+• Die Kartografin der Nebelinseln · 412 S.
 
 Bestellbar aus anderen Zweigstellen (1)
-• Kaffee mit Ada, 236 S. (Vegesack)
+• Kaffee mit Ada · 236 S.
 
 Neu auf der Merkliste (2)
 • Sterne über der Weser
@@ -268,7 +268,7 @@ The scheduled pipeline (`sync --telegram`) runs these steps once a day; every st
 4. read the library Merkliste
 5. remove e-book-only entries and books that moved to a finished READO list or left the second wishlist (books still on a wishlist are kept)
 6. add newly found wishlist books and newly found editions of wishlist books (no e-books); if anything was added or removed, read the Merkliste again in a fresh library session
-7. send the Telegram overview (loans due in the next 3 days first, then available, orderable, added, removed, warnings; each book listed once even with several editions), but only if it differs from the last message; runs with warnings always send, and so does every run while a loan is due soon; books on the optional second wishlist get their own section)
+7. send the Telegram overview (loans due in the next 3 days first, then available, orderable, added, removed, warnings; each book listed once even with several editions, shortest first, as title without subtitle plus page count; books that were not in that section of the last sent overview are marked 🆕), but only if it differs from the last message (the 🆕 marker alone never counts as a change); runs with warnings always send, and so does every run while a loan is due soon; books on the optional second wishlist get their own section)
 
 
 Planned features are listed in the [roadmap](ROADMAP.md).
