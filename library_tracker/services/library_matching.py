@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+import sqlite3
+from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
@@ -232,6 +233,21 @@ def _hit_copies(
     return copies, html
 
 
+def _editions_to_memorize(connection: sqlite3.Connection) -> Iterator[tuple[str, str]]:
+    """Every edition to put on the Merkliste, each once per run.
+
+    Asks again after each round: an edition that turned out to be e-book only can make
+    an English edition of the same book eligible in the same run."""
+    seen: set[tuple[str, str]] = set()
+    while True:
+        todo = [edition for edition in get_editions_to_memorize(connection) if edition not in seen]
+        if not todo:
+            return
+        for edition in todo:
+            seen.add(edition)
+            yield edition
+
+
 def add_matches_to_merkliste(
     existing_titles: list[str],
     client: LibraryClient | None = None,
@@ -252,7 +268,7 @@ def add_matches_to_merkliste(
     known_media = set(existing_media_numbers)
     results: list[tuple[str, str, str]] = []
     with open_database() as connection:
-        for reado_isbn, edition_isbn in get_editions_to_memorize(connection):
+        for reado_isbn, edition_isbn in _editions_to_memorize(connection):
             client = client or LibraryClient.login()
             title: str | None = None
             media_numbers: list[str] = []

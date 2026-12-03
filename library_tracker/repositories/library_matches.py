@@ -170,6 +170,8 @@ def get_editions_to_memorize(connection: sqlite3.Connection) -> list[tuple[str, 
     """(reado_isbn, edition isbn) of active wishlist editions not yet on the Merkliste.
 
     English editions only count when no other edition of the book is in the catalog.
+    E-book-only editions do not count as such an edition: they are never put on the
+    Merkliste, so they must not keep an English print edition off it.
     """
     return [
         (str(reado_isbn), str(isbn))
@@ -185,6 +187,7 @@ def get_editions_to_memorize(connection: sqlite3.Connection) -> list[tuple[str, 
                       SELECT 1 FROM catalog_editions AS other
                       WHERE other.reado_isbn = ce.reado_isbn
                         AND other.source != 'openlibrary_english'
+                        AND (other.memorize_status IS NULL OR other.memorize_status != 'ebook')
                   )
               )
             ORDER BY ce.reado_isbn,
