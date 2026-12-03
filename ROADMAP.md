@@ -1,6 +1,6 @@
 # Library Tracker Roadmap
 
-**Current milestone:** base version complete (November 2026), extended until 28 November 2026 by a second READO wishlist, all editions on the Merkliste, Telegram only on changes and a code cleanup; December 2026: loan statistics, `status`, ruff in CI and an offline demo mode.
+**Current milestone:** base version complete (November 2026), extended until 28 November 2026 by a second READO wishlist, all editions on the Merkliste, Telegram only on changes and a code cleanup; December 2026: loan statistics, `status`, ruff in CI, an offline demo mode, the ⭐ "seltene Chance" marker and a weekly Telegram summary; P1 complete.
 The daily run in the private runner reads READO, matches wishlist books against the Bremen catalog, keeps the library Merkliste in sync and sends a Telegram overview.
 
 ## Done
@@ -74,7 +74,7 @@ Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `comman
 ### P1 — Second READO account
 
 - [x] monitor the wishlist of another READO account with the same rules (`READO_SECOND_WISHLIST_URL`, books go on the same library Merkliste)
-- [ ] separate state per account (matches, Merkliste entries)
+- [x] separate state per account: list membership is stored per READO list (`wishlist`, `second_wishlist`, finished lists), so it is known which account wants a book; matches and Merkliste entries are shared per book, a book leaves the Merkliste only when no wishlist has it any more (the second account's books when they leave its wishlist)
 - [x] separate section at the end of the Telegram message ("Von X's Wunschliste:" with available and orderable titles, name from `READO_SECOND_WISHLIST_NAME`)
 
 ### P2 — Loans and orders from Telegram (only with explicit confirmation)
