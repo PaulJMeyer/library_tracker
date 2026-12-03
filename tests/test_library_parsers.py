@@ -1,12 +1,11 @@
 import pytest
-from bs4 import BeautifulSoup
 
 from library_tracker.parsers.library import (
     classify_item,
     clean_text,
-    is_orderable,
     extract_csid,
     extract_due_date,
+    is_orderable,
     normalize_copy_status,
     parse_availability_page,
     parse_catalog_hit_urls,
@@ -107,7 +106,9 @@ def test_parse_catalog_hits() -> None:
     <a href="singleHit.do?methodToCall=showHit&identifier=one">A</a>
     <a href="singleHit.do?methodToCall=showHit&identifier=two">B</a>
     """
-    assert len(parse_catalog_hit_urls(html, "https://opac.stabi-hb.de/webOPACClient/search.do")) == 2
+    assert (
+        len(parse_catalog_hit_urls(html, "https://opac.stabi-hb.de/webOPACClient/search.do")) == 2
+    )
 
     single_html = """
     <a href="/webOPACClient/singleHit.do?methodToCall=activateTab&tab=showTitleActive">Titel</a>

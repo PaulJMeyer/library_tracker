@@ -4,9 +4,7 @@ import pytest
 import requests
 
 from library_tracker.clients.library import (
-    ACCOUNT_URL,
     CATALOG_SEARCH_URL,
-    LOGIN_URL,
     LibraryClient,
     LibraryClientError,
 )
@@ -138,9 +136,7 @@ def test_remove_entries_deletes_from_the_current_page_and_checks_the_result() ->
     after_a = [_memorize_page("1", ["x", "b"])]  # b moved up to the first page
     after_b = [_memorize_page("1", ["x"])]
     with (
-        patch.object(
-            client, "get_all_memorize_pages", side_effect=[before, after_a, after_b]
-        ),
+        patch.object(client, "get_all_memorize_pages", side_effect=[before, after_a, after_b]),
         patch("library_tracker.clients.library._get", return_value=response()) as get,
         patch.object(LibraryClient, "login", side_effect=_fresh_clients) as login,
     ):
@@ -230,7 +226,9 @@ def test_get_reports_cause_after_retries() -> None:
     session.get.side_effect = requests.ConnectionError()
     with (
         patch("library_tracker.clients.library.time.sleep"),
-        pytest.raises(LibraryClientError, match=r"ConnectionError\): https://example.com/search.do$"),
+        pytest.raises(
+            LibraryClientError, match=r"ConnectionError\): https://example.com/search.do$"
+        ),
     ):
         _get(session, "https://example.com/search.do?CSId=secret")
     assert session.get.call_count == 3

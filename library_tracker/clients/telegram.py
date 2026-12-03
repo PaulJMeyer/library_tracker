@@ -60,9 +60,7 @@ class TelegramClient:
                 )
             except requests.RequestException as exc:
                 # Never include the URL: it contains the bot token.
-                raise TelegramError(
-                    f"Telegram request failed: {type(exc).__name__}"
-                ) from None
+                raise TelegramError(f"Telegram request failed: {type(exc).__name__}") from None
 
             if response.status_code != 200:
                 description = ""

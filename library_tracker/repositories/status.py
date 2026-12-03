@@ -1,4 +1,5 @@
 """Run log of the daily sync and counts for the `status` command."""
+
 from __future__ import annotations
 
 import sqlite3
@@ -60,11 +61,15 @@ def get_database_status(connection: sqlite3.Connection) -> DatabaseStatus:
         )
     }
     wishlist_isbns = [
-        str(row[0]) for row in connection.execute(f"SELECT DISTINCT isbn13 FROM ({ACTIVE_WISHLIST_ISBNS_SQL})")
+        str(row[0])
+        for row in connection.execute(f"SELECT DISTINCT isbn13 FROM ({ACTIVE_WISHLIST_ISBNS_SQL})")
     ]
     searched = {str(row[0]) for row in connection.execute("SELECT isbn FROM catalog_searches")}
     open_by_book = [
-        sum(candidate["isbn"] not in searched for candidate in get_wishlist_isbn_candidates(connection, isbn))
+        sum(
+            candidate["isbn"] not in searched
+            for candidate in get_wishlist_isbn_candidates(connection, isbn)
+        )
         for isbn in wishlist_isbns
     ]
     return {
@@ -79,10 +84,14 @@ def get_database_status(connection: sqlite3.Connection) -> DatabaseStatus:
             f"SELECT COUNT(*) FROM catalog_editions WHERE reado_isbn IN ({ACTIVE_WISHLIST_ISBNS_SQL})",
         ),
         "searched_isbns": len(searched),
-        "catalog_hits": _count(connection, "SELECT COUNT(*) FROM catalog_searches WHERE hit_url IS NOT NULL"),
+        "catalog_hits": _count(
+            connection, "SELECT COUNT(*) FROM catalog_searches WHERE hit_url IS NOT NULL"
+        ),
         "open_isbns": sum(open_by_book),
         "books_with_open_isbns": sum(count > 0 for count in open_by_book),
-        "merkliste_checked_at": _latest(connection, "SELECT MAX(checked_at) FROM availability_snapshots"),
+        "merkliste_checked_at": _latest(
+            connection, "SELECT MAX(checked_at) FROM availability_snapshots"
+        ),
         "telegram_sent_at": _latest(connection, "SELECT MAX(sent_at) FROM telegram_overviews"),
         "last_run": get_last_sync_run(connection),
     }

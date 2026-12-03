@@ -56,10 +56,7 @@ def test_format_copy_line_no_due_date() -> None:
 def test_format_copy_line_due_date_not_in_status_text() -> None:
     copy = make_copy("entliehen", due_date="20.08.2026")
 
-    assert (
-        format_copy_line(copy)
-        == "10-Zentralbibliothek | entliehen (fällig bis 20.08.2026)"
-    )
+    assert format_copy_line(copy) == "10-Zentralbibliothek | entliehen (fällig bis 20.08.2026)"
 
 
 def test_format_copy_line_due_date_already_in_status_text() -> None:
@@ -68,10 +65,7 @@ def test_format_copy_line_due_date_already_in_status_text() -> None:
         due_date="16.08.2026",
     )
 
-    assert (
-        format_copy_line(copy)
-        == "10-Zentralbibliothek | entliehen bis 16.08.2026"
-    )
+    assert format_copy_line(copy) == "10-Zentralbibliothek | entliehen bis 16.08.2026"
 
 
 def test_format_status_summary_counts_and_lists_titles() -> None:
@@ -275,9 +269,21 @@ def test_format_telegram_message_puts_second_wishlist_in_own_section() -> None:
 
     central = "10-Zentralbibliothek / 1.OG Romane A-Z"
     items = [
-        make_item("Eigenes Buch", "ausleihbar", [make_copy("ausleihbar", None, status="ausleihbar", branch=central)]),
-        make_item("¬Das zweite Buch", "ausleihbar", [make_copy("ausleihbar", None, status="ausleihbar", branch=central)]),
-        make_item("Gemeinsames Buch", "ausleihbar", [make_copy("ausleihbar", None, status="ausleihbar", branch=central)]),
+        make_item(
+            "Eigenes Buch",
+            "ausleihbar",
+            [make_copy("ausleihbar", None, status="ausleihbar", branch=central)],
+        ),
+        make_item(
+            "¬Das zweite Buch",
+            "ausleihbar",
+            [make_copy("ausleihbar", None, status="ausleihbar", branch=central)],
+        ),
+        make_item(
+            "Gemeinsames Buch",
+            "ausleihbar",
+            [make_copy("ausleihbar", None, status="ausleihbar", branch=central)],
+        ),
     ]
 
     message = format_telegram_message(
@@ -442,12 +448,20 @@ def test_format_telegram_message_lists_duplicate_editions_once() -> None:
         make_item(
             "Der Beispielroman",
             "ausleihbar",
-            [make_copy("ausleihbar", None, status="ausleihbar", branch="10-Zentralbibliothek / 1.OG")],
+            [
+                make_copy(
+                    "ausleihbar", None, status="ausleihbar", branch="10-Zentralbibliothek / 1.OG"
+                )
+            ],
         ),
         make_item(
             "¬Der Beispielroman",
             "ausleihbar",
-            [make_copy("ausleihbar", None, status="ausleihbar", branch="10-Zentralbibliothek / 2.OG")],
+            [
+                make_copy(
+                    "ausleihbar", None, status="ausleihbar", branch="10-Zentralbibliothek / 2.OG"
+                )
+            ],
         ),
     ]
 
@@ -500,3 +514,75 @@ def test_format_telegram_message_lists_added_editions_once() -> None:
     )
 
     assert "<b>Neu auf der Merkliste (2)</b>\n• Ein Roman\n• Der Adept" in message
+
+
+def _loan(title: str, due_date: str | None) -> Loan:
+    loan: Loan = {
+        "title": title,
+        "author": "Erika Muster",
+        "media_number": "M1",
+        "signature": "Rom",
+        "branch": "Zentralbibliothek",
+        "borrowed_since": "01.11.2026",
+        "due_date": due_date,
+        "renewal_note": "",
+    }
+    return loan
+
+
+def test_due_soon_loans_keeps_next_three_days_and_overdue() -> None:
+    import datetime
+
+    from library_tracker.output import due_soon_loans
+
+    loans = [
+        _loan("Später", "06.12.2026"),
+        _loan("In drei Tagen", "05.12.2026"),
+        _loan("Überfällig", "01.12.2026"),
+        _loan("Ohne Datum", None),
+        _loan("Kaputtes Datum", "32.13.2026"),
+    ]
+
+    due = due_soon_loans(loans, datetime.date(2026, 12, 2))
+
+    assert [loan["title"] for loan, _ in due] == ["Überfällig", "In drei Tagen"]
+
+
+def test_format_telegram_message_lists_due_loans_first() -> None:
+    import datetime
+
+    from library_tracker.output import format_telegram_message
+
+    loans = [
+        _loan("In zwei Tagen", "04.12.2026"),
+        _loan("¬Der Heutige", "02.12.2026"),
+        _loan("Morgen & so", "03.12.2026"),
+        _loan("Gestern", "01.12.2026"),
+        _loan("Nächste Woche", "09.12.2026"),
+    ]
+
+    message = format_telegram_message([], today=datetime.date(2026, 12, 2), loans=loans)
+
+    assert message.split("\n")[:8] == [
+        "<b>📚 Merkliste – 02.12.2026</b>",
+        "",
+        "<b>⏰ Bald zurückgeben (4)</b>",
+        "• Gestern – überfällig seit 01.12.",
+        "• Der Heutige – fällig heute (02.12.)",
+        "• Morgen &amp; so – fällig morgen (03.12.)",
+        "• In zwei Tagen – fällig in 2 Tagen (04.12.)",
+        "",
+    ]
+    assert "Nächste Woche" not in message
+
+
+def test_format_telegram_message_without_due_loans_has_no_reminder() -> None:
+    import datetime
+
+    from library_tracker.output import format_telegram_message
+
+    message = format_telegram_message(
+        [], today=datetime.date(2026, 12, 2), loans=[_loan("Später", "20.12.2026")]
+    )
+
+    assert "Bald zurückgeben" not in message

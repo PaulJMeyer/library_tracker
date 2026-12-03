@@ -2,7 +2,7 @@
 
 `library-tracker` is a private Python application that connects reading data from **READO** with the online catalog of **Stadtbibliothek Bremen**.
 
-Once a day it reads the READO wishlist, finds German print editions of every wished-for book, searches them in the Bremen catalog, keeps the library *Merkliste* in sync (adds found books, removes books that were read or abandoned) and sends a short Telegram overview of what can be borrowed in the central library or ordered from another branch.
+Once a day it reads the READO wishlist, finds German print editions of every wished-for book, searches them in the Bremen catalog, keeps the library *Merkliste* in sync (adds found books, removes books that were read or abandoned) and sends a short Telegram overview of what can be borrowed in the central library or ordered from another branch, plus a reminder for loans due in the next 3 days.
 
 ```text
 READO lists ──► metadata (Open Library, Google Books, DNB) ──► German ISBN candidates
@@ -192,15 +192,19 @@ TELEGRAM_CHAT_ID=...
 ## Development checks
 
 ```bash
+ruff check .
+ruff format --check .
 mypy
 python -m pytest --cov=library_tracker --cov-report=term-missing -v
 ```
+
+`ruff format .` formats the code (line length 100); the one-time reformat commit is listed in `.git-blame-ignore-revs`, so `git blame` skips it.
 
 The refactored test suite favors focused behavioral tests over maintaining a specific coverage percentage.
 
 ## Automation
 
-The public repository only runs CI (`mypy` and `pytest`) on pushes and pull requests.
+The public repository only runs CI (`ruff`, `mypy` and `pytest`) on pushes and pull requests.
 
 Scheduled runs that use personal credentials or produce personal data (library scrape, SQLite database, results overview) run in a separate private repository, so logs and artifacts are never public. See [docs/private-runner](docs/private-runner/README.md) for the workflow template and setup.
 
@@ -212,7 +216,7 @@ The scheduled pipeline (`sync --telegram`) runs these steps once a day; every st
 4. read the library Merkliste
 5. remove e-book-only entries and books that moved to a finished READO list or left the second wishlist (books still on a wishlist are kept)
 6. add newly found wishlist books and newly found editions of wishlist books (no e-books); if anything was added or removed, read the Merkliste again in a fresh library session
-7. send the Telegram overview (available, orderable, added, removed, warnings; each book listed once even with several editions), but only if it differs from the last message; runs with warnings always send; books on the optional second wishlist get their own section)
+7. send the Telegram overview (loans due in the next 3 days first, then available, orderable, added, removed, warnings; each book listed once even with several editions), but only if it differs from the last message; runs with warnings always send, and so does every run while a loan is due soon; books on the optional second wishlist get their own section)
 
 
 Planned features are listed in the [roadmap](ROADMAP.md).

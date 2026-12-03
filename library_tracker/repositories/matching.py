@@ -21,9 +21,7 @@ def get_wishlist_isbn_candidates(
     if active is None:
         return []
 
-    candidates: list[LibraryIsbnCandidate] = [
-        {"isbn": reado_isbn, "source": "reado"}
-    ]
+    candidates: list[LibraryIsbnCandidate] = [{"isbn": reado_isbn, "source": "reado"}]
     seen = {reado_isbn}
     rows = connection.execute(
         """
@@ -112,6 +110,9 @@ def get_wishlist_metadata_states(
     )
     columns = [description[0] for description in cursor.description]
     return [
-        {column: (None if value is None else str(value)) for column, value in zip(columns, row)}
+        {
+            column: (None if value is None else str(value))
+            for column, value in zip(columns, row, strict=True)
+        }
         for row in cursor.fetchall()
     ]

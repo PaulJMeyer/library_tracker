@@ -6,7 +6,6 @@ from library_tracker.config import ACTIVE_WISHLIST_ISBNS_SQL, WISHLIST_TYPES_SQL
 from library_tracker.models import LibraryIsbnCandidateSource
 
 
-
 def get_recent_misses(connection: sqlite3.Connection, since: str) -> set[str]:
     """ISBNs searched without a hit at or after `since` (skipped until then)."""
     return {
