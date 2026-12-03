@@ -16,10 +16,10 @@ def persist_items(
     *,
     checked_at: datetime.datetime | None = None,
 ) -> None:
-    timestamp = checked_at or datetime.datetime.now(datetime.timezone.utc)
+    timestamp = checked_at or datetime.datetime.now(datetime.UTC)
     if timestamp.tzinfo is None:
         raise ValueError("checked_at must be timezone-aware")
-    checked_at_iso = timestamp.astimezone(datetime.timezone.utc).isoformat()
+    checked_at_iso = timestamp.astimezone(datetime.UTC).isoformat()
 
     with connection:
         for item in items:
@@ -71,7 +71,9 @@ def _snapshot(row: SnapshotRow) -> AvailabilitySnapshot:
     }
 
 
-def get_copy_history(connection: sqlite3.Connection, media_number: str) -> list[AvailabilitySnapshot]:
+def get_copy_history(
+    connection: sqlite3.Connection, media_number: str
+) -> list[AvailabilitySnapshot]:
     rows = connection.execute(
         """
         SELECT media_number, checked_at, status, status_text, due_date

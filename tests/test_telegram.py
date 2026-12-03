@@ -6,7 +6,9 @@ import requests
 from library_tracker.clients.telegram import TelegramClient, TelegramError, split_message
 
 
-def make_client(response: Mock | None = None, error: Exception | None = None) -> tuple[TelegramClient, Mock]:
+def make_client(
+    response: Mock | None = None, error: Exception | None = None
+) -> tuple[TelegramClient, Mock]:
     session = Mock(spec=requests.Session)
     if error is not None:
         session.post.side_effect = error
@@ -46,7 +48,9 @@ def test_send_message_raises_on_rejection() -> None:
 
 
 def test_request_error_does_not_leak_token() -> None:
-    client, _ = make_client(error=requests.ConnectionError("https://api.telegram.org/bot123:secret"))
+    client, _ = make_client(
+        error=requests.ConnectionError("https://api.telegram.org/bot123:secret")
+    )
 
     with pytest.raises(TelegramError) as excinfo:
         client.send_message("Hallo")

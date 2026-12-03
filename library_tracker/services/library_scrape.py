@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-
 from library_tracker.clients.library import LibraryClient
 from library_tracker.database import open_database
-from library_tracker.progress import log
 from library_tracker.models import Item, MerklisteEntry, ScrapeResult
 from library_tracker.parsers.library import (
     is_ebook_only,
@@ -11,6 +9,7 @@ from library_tracker.parsers.library import (
     parse_loans,
     parse_page_count,
 )
+from library_tracker.progress import log
 from library_tracker.repositories.availability import persist_items
 
 STATUS_ORDER = {

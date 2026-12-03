@@ -7,7 +7,7 @@ on:
     branches: [master]
 
 jobs:
-  typecheck-and-test:
+  lint-typecheck-and-test:
     runs-on: ubuntu-latest
 
     steps:
@@ -21,6 +21,12 @@ jobs:
 
       - name: Install package with dev dependencies
         run: python -m pip install -e ".[dev]"
+
+      - name: Lint
+        run: ruff check --output-format=github .
+
+      - name: Check formatting
+        run: ruff format --check .
 
       - name: Type check
         run: mypy

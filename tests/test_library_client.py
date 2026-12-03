@@ -4,9 +4,7 @@ import pytest
 import requests
 
 from library_tracker.clients.library import (
-    ACCOUNT_URL,
     CATALOG_SEARCH_URL,
-    LOGIN_URL,
     LibraryClient,
     LibraryClientError,
 )
@@ -162,7 +160,9 @@ def test_get_reports_cause_after_retries() -> None:
     session.get.side_effect = requests.ConnectionError()
     with (
         patch("library_tracker.clients.library.time.sleep"),
-        pytest.raises(LibraryClientError, match=r"ConnectionError\): https://example.com/search.do$"),
+        pytest.raises(
+            LibraryClientError, match=r"ConnectionError\): https://example.com/search.do$"
+        ),
     ):
         _get(session, "https://example.com/search.do?CSId=secret")
     assert session.get.call_count == 3

@@ -1,4 +1,5 @@
 """Title helpers: catalog sort markers and keys for comparing titles."""
+
 from __future__ import annotations
 
 import re

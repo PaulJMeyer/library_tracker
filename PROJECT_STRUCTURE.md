@@ -141,7 +141,8 @@ Formatting only, no network or database access:
 
 - console and Markdown output of the library scrape
 - `merge_duplicate_items()`: shows each book once when several editions are on the Merkliste (same title key and same numbers such as "Band 2", so series volumes stay separate)
-- `format_telegram_message()`: HTML overview with "Ausleihbar", "Bestellbar" (both with page counts), added/removed titles, "Bitte prüfen", warnings and the optional second-wishlist section
+- `due_soon_loans()` / `format_loan_reminders()`: loans due within 3 days (overdue included), shown first as "Bald zurückgeben" with a daily countdown ("fällig morgen", "in 2 Tagen")
+- `format_telegram_message()`: HTML overview with the loan reminder, "Ausleihbar", "Bestellbar" (both with page counts), added/removed titles, "Bitte prüfen", warnings and the optional second-wishlist section
 - `format_match_report()` for `match-report`
 
 ### `bot_replies.py`
@@ -326,7 +327,7 @@ State of the Merkliste cleanup per READO book (`removed`, `not_on_merkliste`, `n
 
 ### `repositories/telegram_overviews.py`
 
-Fingerprint (hash) of the last Telegram overview per chat, so `sync --telegram` only sends when the overview changed. The date line does not count.
+Fingerprint (hash) of the last Telegram overview per chat, so `sync --telegram` only sends when the overview changed. The date line does not count; the loan reminder counts down daily, so the overview is sent every day while a loan is due soon.
 
 ## Services
 
@@ -358,7 +359,7 @@ Orchestrates cached external metadata work:
 - direct catalog search for one ISBN
 - prioritized matching for one active READO wishlist book
 - `match_wishlist_books`: incremental search for all editions of all wishlist books (15 new ISBNs per book and run, books without a hit first, at most 150 ISBNs per run for further editions, recheck misses after 30 days)
-- `add_matches_to_merkliste`: open each found edition's catalog hit and follow only its "in die Merkliste" link; skips catalog records already on the Merkliste (copy numbers, title as fallback) and e-book-only records (status `ebook`)
+- `add_matches_to_merkliste`: open each found edition's catalog hit and follow only its "in die Merkliste" link; skips catalog records already on the Merkliste (copy numbers, title as fallback) and e-book-only records (status `ebook`). English editions are only added when the catalog has no other edition that is not e-book only; once an edition turns out to be e-book only, the English editions of that book are tried in the same run. Before adding, editions marked `added`/`already_listed` whose copy numbers are no longer on the Merkliste are reset, so they are added again
 - `build_match_report`: diagnostic report from stored state
 
 ### `services/merkliste_cleanup.py`

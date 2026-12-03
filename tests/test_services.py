@@ -106,7 +106,9 @@ def test_describe_metadata_explains_missing_steps() -> None:
     from library_tracker.services.library_matching import describe_metadata
 
     assert describe_metadata(_state())[0] == "nicht abgefragt"
-    assert describe_metadata(_state(ol_status="resolved", ol_source="openlibrary", editions="synced")) == (
+    assert describe_metadata(
+        _state(ol_status="resolved", ol_source="openlibrary", editions="synced")
+    ) == (
         "Open Library",
         None,
     )
@@ -116,9 +118,10 @@ def test_describe_metadata_explains_missing_steps() -> None:
     assert describe_metadata(_state(ol_status="not_found", gb_status="not_found"))[1] == (
         "Weder Open Library, Google Books noch DNB kennen die ISBN"
     )
-    assert describe_metadata(
-        _state(ol_status="not_found", gb_status="not_found", dnb_status=None)
-    )[1] == "DNB-Abfrage ausstehend (dnb-editions)"
+    assert (
+        describe_metadata(_state(ol_status="not_found", gb_status="not_found", dnb_status=None))[1]
+        == "DNB-Abfrage ausstehend (dnb-editions)"
+    )
     assert describe_metadata(
         _state(ol_status="not_found", gb_status="not_found", dnb_status="found")
     ) == ("DNB", None)
@@ -228,15 +231,16 @@ def test_run_sync_continues_after_failed_steps() -> None:
             "remove_finished_from_merkliste",
             return_value=[("2", "Finished", "removed")],
         ) as remove,
-        patch.object(
-            sync, "add_matches_to_merkliste", return_value=[("1", "New", "added")]
-        ) as add,
+        patch.object(sync, "add_matches_to_merkliste", return_value=[("1", "New", "added")]) as add,
         patch.object(sync, "log"),
     ):
         report = sync.run_sync(client=client, fresh_login=lambda: client, log=lambda _: None)
 
     # The failing READO list does not stop the wishlist from being synced.
-    assert [call.kwargs["list_types"] for call in reado.call_args_list] == [("wishlist",), ("abandoned",)]
+    assert [call.kwargs["list_types"] for call in reado.call_args_list] == [
+        ("wishlist",),
+        ("abandoned",),
+    ]
     assert report.warnings == ["READO-Liste Abgebrochen fehlgeschlagen", "DNB fehlgeschlagen"]
     assert report.added_titles == ["New"]
     assert report.removed_titles == ["Finished"]
@@ -279,7 +283,13 @@ def test_second_wishlist_heading(monkeypatch) -> None:  # type: ignore[no-untype
 def test_run_sync_assigns_second_wishlist_titles() -> None:
     from library_tracker.services import sync
 
-    scrape_result = {"total_entries": 1, "items": [], "loans": [], "all_titles": ["A"], "entries": []}
+    scrape_result = {
+        "total_entries": 1,
+        "items": [],
+        "loans": [],
+        "all_titles": ["A"],
+        "entries": [],
+    }
     client = Mock(spec=LibraryClient)
     with (
         patch.object(

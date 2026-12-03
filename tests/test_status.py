@@ -88,7 +88,12 @@ def test_sync_runs_are_recorded(connection: sqlite3.Connection) -> None:
     assert unfinished["last_run"]["finished_at"] is None
     assert "nicht zu Ende gelaufen" in format_database_status(unfinished)
 
-    finish_sync_run(connection, second, "2026-12-02T03:30:00+00:00", ["DNB fehlgeschlagen", "Katalogsuche: 2 Fehler"])
+    finish_sync_run(
+        connection,
+        second,
+        "2026-12-02T03:30:00+00:00",
+        ["DNB fehlgeschlagen", "Katalogsuche: 2 Fehler"],
+    )
     text = format_database_status(get_database_status(connection))
     assert "2 Warnung(en)" in text
     assert "  - DNB fehlgeschlagen" in text
@@ -100,7 +105,9 @@ def test_sync_command_records_its_run_and_status_shows_it(tmp_path: Path, capsys
     report.warnings.append("DNB fehlgeschlagen")
     with (
         patch("library_tracker.cli.run_sync", return_value=report),
-        patch("library_tracker.database.get_connection", side_effect=lambda: get_connection(db_path)),
+        patch(
+            "library_tracker.database.get_connection", side_effect=lambda: get_connection(db_path)
+        ),
     ):
         assert main(["sync"]) == 1
         capsys.readouterr()

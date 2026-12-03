@@ -57,7 +57,9 @@ def test_status_command_sends_telegram_reply(telegram_env: None) -> None:
     client_class.return_value.send_message.assert_called_once_with("reply")
 
 
-@pytest.mark.parametrize(("argument", "expected"), [([], 10), (["--top", "3"], 3), (["--top", "500"], 50)])
+@pytest.mark.parametrize(
+    ("argument", "expected"), [([], 10), (["--top", "3"], 3), (["--top", "500"], 50)]
+)
 def test_loan_stats_telegram_uses_default_and_caps_top(
     telegram_env: None, argument: list[str], expected: int
 ) -> None:

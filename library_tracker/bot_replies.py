@@ -4,6 +4,7 @@ The commands arrive through the Cloudflare Worker in `cloudflare-worker/`, which
 starts a workflow in the private runner; that workflow calls
 `library-tracker status --telegram` or `library-tracker loan-stats --telegram`.
 Formatting only, no network or database access."""
+
 from __future__ import annotations
 
 import html
