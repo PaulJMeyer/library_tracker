@@ -135,7 +135,8 @@ def run_sync(
     if report.scrape is None:
         return report
 
-    # Removing first keeps the Merkliste page data from the scrape valid.
+    # Removing before adding: the cleanup works on the Merkliste as just read, and
+    # each removal runs in its own fresh OPAC session (see LibraryClient.remove_entries).
     scrape = report.scrape
     removals = report.step("Merkliste aufräumen", lambda: _clean_up_merkliste(scrape, library))
     if removals:

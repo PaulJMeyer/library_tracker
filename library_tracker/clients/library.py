@@ -89,13 +89,20 @@ class LibraryClient:
         it (for example because the session is no longer on that Merkliste page).
         So each entry is deleted from a freshly loaded page that still shows it,
         and the result is the state of the Merkliste after the deletes, not the
-        status code."""
+        status code.
+
+        Every delete and the final check run in a new OPAC session: after other
+        requests (availability pages) or a delete, paging through the Merkliste in
+        the same session can stop after the first page, and an entry further down
+        would wrongly count as gone."""
         if not uuids:
             return True
         for uuid in uuids:
+            self._relogin()
             page = self._page_with_entry(uuid)
             if page is not None:
                 self._delete_entries(page, [uuid])
+        self._relogin()
         remaining = {
             entry["uuid"] for page in self.get_all_memorize_pages() for entry in page["entries"]
         }

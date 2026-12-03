@@ -118,6 +118,17 @@ def _memorize_page(cur_pos: str, uuids: list[str]) -> MemorizePage:
     }
 
 
+def _fresh_clients() -> LibraryClient:
+    return LibraryClient(Mock(spec=requests.Session), "fresh")
+
+
+def test_remove_entries_does_nothing_without_entries() -> None:
+    client = LibraryClient(Mock(spec=requests.Session), "csid")
+    with patch.object(LibraryClient, "login") as login:
+        assert client.remove_entries([]) is True
+    login.assert_not_called()
+
+
 def test_remove_entries_deletes_from_the_current_page_and_checks_the_result() -> None:
     client = LibraryClient(Mock(spec=requests.Session), "csid")
     before = [_memorize_page("1", ["a", "x"]), _memorize_page("11", ["b"])]
@@ -128,8 +139,11 @@ def test_remove_entries_deletes_from_the_current_page_and_checks_the_result() ->
             client, "get_all_memorize_pages", side_effect=[before, after_a, after_b]
         ),
         patch("library_tracker.clients.library._get", return_value=response()) as get,
+        patch.object(LibraryClient, "login", side_effect=_fresh_clients) as login,
     ):
         assert client.remove_entries(["a", "b"]) is True
+    # One new session per delete and one for the check.
+    assert login.call_count == 3
     deletes = [call.kwargs["params"] for call in get.call_args_list]
     assert [(d["curPos"], d["selectedMemListentries[0]"]) for d in deletes] == [
         ("1", "a"),
@@ -143,6 +157,7 @@ def test_remove_entries_reports_a_delete_the_opac_ignored() -> None:
     with (
         patch.object(client, "get_all_memorize_pages", return_value=still_there),
         patch("library_tracker.clients.library._get", return_value=response(status=200)),
+        patch.object(LibraryClient, "login", side_effect=_fresh_clients),
     ):
         assert client.remove_entries(["a"]) is False
 
@@ -152,6 +167,7 @@ def test_remove_entries_skips_entries_that_are_already_gone() -> None:
     with (
         patch.object(client, "get_all_memorize_pages", return_value=[_memorize_page("1", ["x"])]),
         patch("library_tracker.clients.library._get") as get,
+        patch.object(LibraryClient, "login", side_effect=_fresh_clients),
     ):
         assert client.remove_entries(["a"]) is True
     get.assert_not_called()
