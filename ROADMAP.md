@@ -31,6 +31,7 @@ The daily run in the private runner reads READO, matches wishlist books against 
 - [x] single volumes of multi-volume alternative editions go to "Bitte prüfen" instead
 - [x] remove books from the Merkliste once they are on a finished READO list (books still on a wishlist are kept, books back on a wishlist are added again)
 - [x] e-books are neither shown nor put on the Merkliste; e-book entries already there are removed
+- [x] Merkliste removals are checked: each entry is deleted from a freshly loaded Merkliste page and only counts as removed when it is really gone (the OPAC answers ignored deletes with HTTP 200, so the same titles showed up as "removed" in every Telegram message)
 - [x] Telegram overview with available and orderable titles (with page counts), added and removed titles plus warnings
 - [x] Merkliste re-read in a fresh library session after adding or removing entries (the old session only returned the first page)
 - [x] failing steps become warnings, the rest of the run continues

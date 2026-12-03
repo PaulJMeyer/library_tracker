@@ -82,10 +82,33 @@ class LibraryClient:
             )
         return pages
 
-    def remove_entries(self, page: MemorizePage, uuids: list[str]) -> bool:
+    def remove_entries(self, uuids: list[str]) -> bool:
+        """Delete Merkliste entries and check afterwards that they are really gone.
+
+        The OPAC answers every delete request with HTTP 200, also when it ignored
+        it (for example because the session is no longer on that Merkliste page).
+        So each entry is deleted from a freshly loaded page that still shows it,
+        and the result is the state of the Merkliste after the deletes, not the
+        status code."""
         if not uuids:
             return True
+        for uuid in uuids:
+            page = self._page_with_entry(uuid)
+            if page is not None:
+                self._delete_entries(page, [uuid])
+        remaining = {
+            entry["uuid"] for page in self.get_all_memorize_pages() for entry in page["entries"]
+        }
+        return remaining.isdisjoint(uuids)
 
+    def _page_with_entry(self, uuid: str) -> MemorizePage | None:
+        """The current Merkliste page that shows this entry, None when it is gone."""
+        for page in self.get_all_memorize_pages():
+            if any(entry["uuid"] == uuid for entry in page["entries"]):
+                return page
+        return None
+
+    def _delete_entries(self, page: MemorizePage, uuids: list[str]) -> None:
         params = {
             "methodToCall": "deleteSelectedEntries",
             "selectedMemorizeList": page["selected_memorize_list"],
@@ -97,7 +120,7 @@ class LibraryClient:
                 for index, uuid in enumerate(uuids)
             },
         }
-        return _get(self.session, WISHLIST_URL, params=params).status_code == 200
+        _get(self.session, WISHLIST_URL, params=params)
 
     def get_availability_pages(self, availability_link: str) -> tuple[str, str]:
         """(title page with details such as the extent, copies tab) of one Merkliste entry."""

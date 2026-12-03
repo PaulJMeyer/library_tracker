@@ -73,7 +73,7 @@ def test_removes_finished_books_once(db: Path) -> None:
     ]
     # Stored title used for the auto-added book; one catalog lookup for the other.
     client.search_catalog_by_isbn.assert_called_once_with("9782222222222")
-    assert [call.args[1] for call in client.remove_entries.call_args_list] == [["u1"], ["u2"]]
+    assert [call.args[0] for call in client.remove_entries.call_args_list] == [["u1"], ["u2"]]
     # Checked books are not looked at again.
     assert remove_finished_from_merkliste(entries, client, progress=lambda _: None) == []
 
@@ -195,7 +195,7 @@ def test_removes_every_edition_of_a_finished_book(db: Path) -> None:
         ("9781111111111", "Babel", "removed"),
         ("9781111111111", "Babel - Roman", "removed"),
     ]
-    assert [call.args[1] for call in client.remove_entries.call_args_list] == [["u1"], ["u2"]]
+    assert [call.args[0] for call in client.remove_entries.call_args_list] == [["u1"], ["u2"]]
 
 
 def test_removes_ebook_entries() -> None:
@@ -208,4 +208,4 @@ def test_removes_ebook_entries() -> None:
     results = remove_ebooks_from_merkliste([ebook, _entry("Buch", "u2")], client, progress=lambda _: None)
 
     assert results == [("", "Ein E-Book", "removed")]
-    client.remove_entries.assert_called_once_with(PAGE, ["u1"])
+    client.remove_entries.assert_called_once_with(["u1"])

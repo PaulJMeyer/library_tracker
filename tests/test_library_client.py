@@ -107,19 +107,54 @@ def test_get_all_memorize_pages_and_remove_entries() -> None:
     assert len(pages) == 1
     assert get.call_count == 2
 
-    page: MemorizePage = {
-        "cur_pos": "1",
-        "cs_id": "csid",
+
+def _memorize_page(cur_pos: str, uuids: list[str]) -> MemorizePage:
+    return {
+        "cur_pos": cur_pos,
+        "cs_id": f"csid{cur_pos}",
         "display_type": "short",
         "selected_memorize_list": "",
-        "entries": [],
+        "entries": [{"uuid": uuid, "availability_link": ""} for uuid in uuids],
     }
-    with patch(
-        "library_tracker.clients.library._get",
-        return_value=response(status=200),
-    ) as get:
-        assert client.remove_entries(page, ["a", "b"]) is True
-    assert get.call_args.kwargs["params"]["selectedMemListentries[1]"] == "b"
+
+
+def test_remove_entries_deletes_from_the_current_page_and_checks_the_result() -> None:
+    client = LibraryClient(Mock(spec=requests.Session), "csid")
+    before = [_memorize_page("1", ["a", "x"]), _memorize_page("11", ["b"])]
+    after_a = [_memorize_page("1", ["x", "b"])]  # b moved up to the first page
+    after_b = [_memorize_page("1", ["x"])]
+    with (
+        patch.object(
+            client, "get_all_memorize_pages", side_effect=[before, after_a, after_b]
+        ),
+        patch("library_tracker.clients.library._get", return_value=response()) as get,
+    ):
+        assert client.remove_entries(["a", "b"]) is True
+    deletes = [call.kwargs["params"] for call in get.call_args_list]
+    assert [(d["curPos"], d["selectedMemListentries[0]"]) for d in deletes] == [
+        ("1", "a"),
+        ("1", "b"),
+    ]
+
+
+def test_remove_entries_reports_a_delete_the_opac_ignored() -> None:
+    client = LibraryClient(Mock(spec=requests.Session), "csid")
+    still_there = [_memorize_page("1", ["a"])]
+    with (
+        patch.object(client, "get_all_memorize_pages", return_value=still_there),
+        patch("library_tracker.clients.library._get", return_value=response(status=200)),
+    ):
+        assert client.remove_entries(["a"]) is False
+
+
+def test_remove_entries_skips_entries_that_are_already_gone() -> None:
+    client = LibraryClient(Mock(spec=requests.Session), "csid")
+    with (
+        patch.object(client, "get_all_memorize_pages", return_value=[_memorize_page("1", ["x"])]),
+        patch("library_tracker.clients.library._get") as get,
+    ):
+        assert client.remove_entries(["a"]) is True
+    get.assert_not_called()
 
 
 def test_account_availability_and_catalog_requests() -> None:
