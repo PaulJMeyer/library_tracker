@@ -1,6 +1,6 @@
 # Library Tracker Roadmap
 
-**Current milestone:** base version complete (November 2026), extended until 28 November 2026 by a second READO wishlist, all editions on the Merkliste, Telegram only on changes and a code cleanup.
+**Current milestone:** base version complete (November 2026), extended until 28 November 2026 by a second READO wishlist, all editions on the Merkliste, Telegram only on changes and a code cleanup; December 2026: loan statistics, `status`, ruff in CI and an offline demo mode.
 The daily run in the private runner reads READO, matches wishlist books against the Bremen catalog, keeps the library Merkliste in sync and sends a Telegram overview.
 
 ## Done
@@ -32,6 +32,9 @@ The daily run in the private runner reads READO, matches wishlist books against 
 - [x] single volumes of multi-volume alternative editions go to "Bitte prüfen" instead
 - [x] remove books from the Merkliste once they are on a finished READO list (books still on a wishlist are kept, books back on a wishlist are added again)
 - [x] e-books are neither shown nor put on the Merkliste; e-book entries already there are removed
+- [x] Merkliste removals are checked: each entry is deleted from a freshly loaded Merkliste page in a new library session and only counts as removed when it is really gone (the OPAC answers ignored deletes with HTTP 200, so the same titles showed up as "removed" in every Telegram message); the delete names the entry by its own checkbox on the current page, and a removal that makes other entries vanish is reported
+- [x] wishlist editions that disappeared from the Merkliste (deleted by hand or by mistake) are added again on the next run
+- [x] an e-book-only edition no longer keeps an English print edition off the Merkliste (English editions are only skipped when another non-e-book edition is in the catalog)
 - [x] Telegram overview with available and orderable titles (with page counts), added and removed titles plus warnings
 - [x] Merkliste re-read in a fresh library session after adding or removing entries (the old session only returned the first page)
 - [x] failing steps become warnings, the rest of the run continues
@@ -58,7 +61,7 @@ can only send messages so far. Planned approach: a small serverless function
 - [ ] "seltene Chance" ⭐: mark titles that are usually loaned but available today
   (loan quota per title from the daily availability snapshots)
 - [x] show the same work only once in the Telegram message when several editions are on the Merkliste (also in "Neu auf der Merkliste")
-- [ ] loan reminders: titles due in the next 3 days (loans are already read from the account page)
+- [x] loan reminders: loans due in the next 3 days (and overdue ones) at the top of the Telegram message ("Bald zurückgeben"); while something is due the message is sent every day
 
 ### P1 — Availability statistics
 
@@ -94,12 +97,12 @@ automatically (e.g. a careful title/author search with "Bitte prüfen").
 - [x] `status` command with database statistics (books, matches, open ISBNs, last run; runs are logged in `sync_runs`)
 - [x] code cleanup after the November merges: `open_database()`, one progress logger, title helpers in `titles.py`, shared wishlist SQL
 - [ ] structured logging for the scheduled run
-- [ ] `ruff` for formatting and linting in CI
+- [x] `ruff` for formatting and linting in CI
 
 ### P3 — Portfolio polish
 
-- [ ] demo mode with sample data, so the pipeline can be tried without accounts
-- [ ] architecture diagram in the README
+- [x] demo mode with sample data, so the pipeline can be tried without accounts (`demo`, offline catalog with fictional books)
+- [x] architecture diagram in the README (Mermaid: daily data flow, layers, deployment)
 - [ ] versioned schema migrations if the SQLite schema keeps changing
 
 ## Long-term goal

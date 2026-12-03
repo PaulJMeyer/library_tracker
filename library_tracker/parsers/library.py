@@ -31,6 +31,8 @@ def is_lendable_location(copy: Copy) -> bool:
 def is_ebook_only(copies: list[Copy]) -> bool:
     """A catalog record whose copies are all e-books of the online branch."""
     return bool(copies) and all(ONLINE_BRANCH_KEYWORD in copy["branch"] for copy in copies)
+
+
 DATE_PATTERN = re.compile(r"\b\d{2}\.\d{2}\.\d{4}\b")
 # Extent as printed in catalog records: "347 S.", "XII, 347 Seiten", "347 pages".
 PAGES_PATTERN = re.compile(
@@ -187,9 +189,7 @@ def parse_loans(html: str) -> list[Loan]:
         if not title:
             continue
 
-        borrowed_since, due_date, branch = parse_loan_dates(
-            date_branch.get_text("\n", strip=True)
-        )
+        borrowed_since, due_date, branch = parse_loan_dates(date_branch.get_text("\n", strip=True))
         loans.append(
             {
                 "title": title,
@@ -200,9 +200,7 @@ def parse_loans(html: str) -> list[Loan]:
                 "borrowed_since": borrowed_since,
                 "due_date": due_date,
                 "renewal_note": (
-                    clean_text(spans[4].get_text(" ", strip=True))
-                    if len(spans) >= 5
-                    else ""
+                    clean_text(spans[4].get_text(" ", strip=True)) if len(spans) >= 5 else ""
                 ),
             }
         )
@@ -236,15 +234,17 @@ def parse_memorize_page(html: str, cur_pos: int) -> MemorizePage:
         )
         if not isinstance(checkbox, Tag) or not isinstance(link, Tag):
             continue
-        entries.append(
-            {
-                "uuid": _tag_value(checkbox, "value"),
-                "availability_link": urljoin(
-                    LIBRARY_BASE_URL,
-                    _tag_value(link, "href"),
-                ),
-            }
-        )
+        entry: MemorizeEntry = {
+            "uuid": _tag_value(checkbox, "value"),
+            "availability_link": urljoin(
+                LIBRARY_BASE_URL,
+                _tag_value(link, "href"),
+            ),
+        }
+        field = _tag_value(checkbox, "name")
+        if field:
+            entry["field"] = field
+        entries.append(entry)
 
     return {
         "cur_pos": str(cur_pos),
@@ -297,7 +297,12 @@ def parse_single_hit(html: str, page_url: str) -> tuple[str, str | None]:
     title = "(Titel unbekannt)"
     for heading in soup.find_all("h2"):
         text = clean_text(heading.get_text(" ", strip=True))
-        if text and not text.startswith("Menu Closed") and "Vormerkung" not in text and "Bestellung" not in text:
+        if (
+            text
+            and not text.startswith("Menu Closed")
+            and "Vormerkung" not in text
+            and "Bestellung" not in text
+        ):
             title = text
             break
     link = soup.find(
@@ -313,9 +318,11 @@ def parse_exemplar_tab_url(html: str, page_url: str) -> str | None:
     soup = BeautifulSoup(html, "html.parser")
     link = soup.find(
         "a",
-        href=lambda href: isinstance(href, str)
-        and "methodToCall=activateTab" in href
-        and "tab=showExemplar" in href,
+        href=lambda href: (
+            isinstance(href, str)
+            and "methodToCall=activateTab" in href
+            and "tab=showExemplar" in href
+        ),
     )
     return urljoin(page_url, _tag_value(link, "href")) if isinstance(link, Tag) else None
 

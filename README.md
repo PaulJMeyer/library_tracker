@@ -2,15 +2,59 @@
 
 `library-tracker` is a private Python application that connects reading data from **READO** with the online catalog of **Stadtbibliothek Bremen**.
 
-Once a day it reads the READO wishlist, finds German print editions of every wished-for book, searches them in the Bremen catalog, keeps the library *Merkliste* in sync (adds found books, removes books that were read or abandoned) and sends a short Telegram overview of what can be borrowed in the central library or ordered from another branch.
+Once a day it reads the READO wishlist, finds German print editions of every wished-for book, searches them in the Bremen catalog, keeps the library *Merkliste* in sync (adds found books, removes books that were read or abandoned) and sends a short Telegram overview of what can be borrowed in the central library or ordered from another branch, plus a reminder for loans due in the next 3 days.
 
-```text
-READO lists ──► metadata (Open Library, Google Books, DNB) ──► German ISBN candidates
-                                                                   │
-Telegram ◄── availability overview ◄── library Merkliste ◄── Bremen catalog search
+```mermaid
+flowchart LR
+    R["READO lists"] -->|"1 new wishlist books"| DB[("SQLite")]
+    M["Open Library<br/>Google Books<br/>DNB"] -->|"2–3 ISBNs of other editions"| DB
+    DB -->|"4 ISBN candidates"| C["Bremen catalog search"]
+    C -->|"5 add found editions"| ML["Library Merkliste"]
+    DB -->|"6 remove finished books"| ML
+    ML -->|"availability snapshots"| DB
+    ML -->|"7 overview, only on changes"| T["Telegram"]
 ```
 
 The project started as an authenticated scraper for the library's personal wish list and grew step by step into this pipeline. Personal data never touches the public repository: the daily run happens in a separate private repository (see [Automation](#automation)).
+
+## Try it: demo mode
+
+No accounts needed. The demo runs the catalog search, the Merkliste cleanup and additions and the Telegram overview against an offline stand-in for the library catalog with fictional books, in a temporary database:
+
+```bash
+python -m pip install -e .
+python -m library_tracker demo
+```
+
+```text
+READO-Listen und Ausgaben (Beispieldaten):
+  Wunschliste   Die Kartografin der Nebelinseln – zwei Ausgaben im Katalog, die zweite kommt dazu, ...
+  Wunschliste   Kaffee mit Ada – in der Zentrale entliehen, in einer Zweigstelle frei → bestellbar
+  ...
+So sähe die Telegram-Nachricht aus:
+
+📚 Merkliste – 02.12.2026
+
+Ausleihbar in der Zentralbibliothek (2)
+• Die Kartografin der Nebelinseln, 412 S. (2.OG Romane)
+• Sterne über der Weser, 290 S. (2.OG Romane)
+
+Bestellbar aus anderen Zweigstellen (1)
+• Kaffee mit Ada, 236 S. (Vegesack)
+
+Neu auf der Merkliste (2)
+• Sterne über der Weser
+• Die Kartografin der Nebelinseln
+
+Von der Merkliste entfernt (2)
+• Gärten aus Glas
+• Ein Sommer in Worpswede
+
+Bitte prüfen, nicht hinzugefügt (1)
+• Das Archiv der Wolken. Band 2
+```
+
+Each sample book shows one rule of the daily run: two editions shown once, a free branch copy ("bestellbar"), a reference-only copy that is ignored, a German edition found through the DNB, a single volume held back for review, an e-book and a finished book removed from the Merkliste, and a book the catalog does not have. The demo uses the real services and HTML parsers; only the library client (`demo/opac.py`) is replaced by an offline one, and the READO and metadata steps are seeded from `demo/sample_data.py`. `--db demo.db` keeps the database for a closer look (e.g. with `sqlite3`).
 
 ## Current capabilities
 
@@ -67,6 +111,9 @@ A real end-to-end match is already verified where the original READO ISBN was no
 ## CLI
 
 ```bash
+# Offline demo with fictional books (no accounts, no network)
+python -m library_tracker demo
+
 # Full pipeline: READO -> metadata -> catalog -> Merkliste -> overview
 python -m library_tracker sync
 python -m library_tracker sync --telegram            # only sends if the overview changed
@@ -115,40 +162,32 @@ python -m library_tracker status
 `status` only reads the local database and prints counts, no titles: active books per READO list, wishlist books with a catalog hit, ISBNs of wishlist books that were never searched in the catalog, and the last `sync` run (start, end, warnings; a run without an end did not finish), the last Merkliste read and the last Telegram message.
 
 
-`library-match` checks one active READO wishlist entry and stops at the first catalog hit among its prioritized ISBN candidates. `match-books` works through all active wishlist books, stores every searched ISBN in `catalog_searches` and continues with the next ISBNs on the following run, so books with many editions are covered over several runs. It does not stop at the first hit: every edition found in the catalog is stored in `catalog_editions`. ISBNs without a hit are searched again after 30 days, found ISBNs never. `merkliste-add` puts every found edition on the Merkliste (English editions only if the catalog has no other edition of the book), skips catalog records that are already on the Merkliste (same copy number; title comparison if the catalog shows no copies) and retries failed additions on the next run. If the hit is an alternative edition (not the exact READO ISBN) and a single volume of a multi-volume edition ("Band 3", "Bd. 2", "Vol. 1"), it is not added but reported for manual review. Fully loaned Merkliste entries are no longer removed automatically. Records whose copies are all e-books of the Online-Zweigstelle are not added either (status `ebook`). `merkliste-cleanup` removes e-book-only entries and books, with all their editions, that are on a finished READO list (TBR, reading, completed, abandoned) and not on a wishlist; each book is checked once (state in `merkliste_removals`). Entries that belong to a book still on a wishlist are kept, and a book that comes back to a wishlist is added again. Titles are compared with a strict key (series part kept, subtitle after ':' and leading article dropped), copy numbers first wherever known.
+`library-match` checks one active READO wishlist entry and stops at the first catalog hit among its prioritized ISBN candidates. `match-books` works through all active wishlist books, stores every searched ISBN in `catalog_searches` and continues with the next ISBNs on the following run, so books with many editions are covered over several runs. It does not stop at the first hit: every edition found in the catalog is stored in `catalog_editions`. ISBNs without a hit are searched again after 30 days, found ISBNs never. `merkliste-add` puts every found edition on the Merkliste (English editions only if the catalog has no other edition of the book; e-book-only editions do not count, so an English hardcover is added when the catalog only has an e-book otherwise), skips catalog records that are already on the Merkliste (same copy number; title comparison if the catalog shows no copies) and retries failed additions on the next run. An edition that was added (or found on the Merkliste) earlier but whose catalog record is no longer on the Merkliste is added again. If the hit is an alternative edition (not the exact READO ISBN) and a single volume of a multi-volume edition ("Band 3", "Bd. 2", "Vol. 1"), it is not added but reported for manual review. Fully loaned Merkliste entries are no longer removed automatically. Records whose copies are all e-books of the Online-Zweigstelle are not added either (status `ebook`). `merkliste-cleanup` removes e-book-only entries and books, with all their editions, that are on a finished READO list (TBR, reading, completed, abandoned) and not on a wishlist; each book is checked once (state in `merkliste_removals`). Every entry is deleted from a freshly loaded Merkliste page in a new library session, named by its own checkbox on that page, and a removal only counts once a read of the Merkliste in another new session no longer shows the entry; otherwise it is reported as failed and retried; if other entries vanished as well, the removal is reported as failed too. Entries that belong to a book still on a wishlist are kept, and a book that comes back to a wishlist is added again. Titles are compared with a strict key (series part kept, subtitle after ':' and leading article dropped), copy numbers first wherever known.
 
 `loan-stats` reads only stored snapshots (no network). Every `scrape`/`sync` run stores the status of each copy on the Merkliste; per copy and day (UTC) only the last snapshot counts, so extra manual runs do not skew the result. Reference-only copies, the prison library, e-books and copies with status `unbekannt` are ignored. For each title it shows the **loan quota** (share of observed copy-days on which a copy was loaned or ordered), the share of days on which **no** copy was free, the number of observed days and copies, and whether a copy was free on the last observed day. A high loan quota combined with a free copy today is what the planned "seltene Chance" marker will look for. The quota becomes meaningful after a few weeks of daily runs; use `--min-days` to hide titles with little data.
 
 
 ## Architecture
 
-The refactor separates external systems, parsing, persistence and orchestration:
+The code separates external systems, parsing, persistence and orchestration. Dependencies only point downwards:
 
-```text
-CLI
- ↓
-services/
- ├── library_scrape
- ├── reado_sync
- ├── metadata
- ├── library_matching
- ├── merkliste_cleanup
- ├── loan_statistics
- └── sync (full pipeline)
- ↓
-clients/                    repositories/
- ├── library               ├── availability
- ├── reado                 ├── reado
- ├── openlibrary           ├── metadata
- ├── googlebooks           ├── matching
- ├── dnb                   ├── library_matches
- │                         ├── merkliste_removals
- │                         └── telegram_overviews
- └── telegram
-        ↓                         ↓
-external services               SQLite
+```mermaid
+flowchart TD
+    CLI["cli.py<br/>commands, console output"] --> S["services/<br/>sync (daily pipeline) · reado_sync · metadata · library_matching<br/>merkliste_cleanup · library_scrape · loan_statistics"]
+    S --> CL["clients/<br/>library · reado · openlibrary · googlebooks · dnb · telegram"]
+    S --> RP["repositories/<br/>all SQL"]
+    CL --> P["parsers/library.py<br/>OPAC HTML"]
+    CL --> EXT(["READO · Bremen OPAC · Open Library<br/>Google Books · DNB · Telegram"])
+    RP --> DB[("SQLite")]
+    DEMO["demo/<br/>offline catalog + sample data"] -.->|"replaces clients/library"| S
+```
 
-parsers/library.py handles Bremen-specific HTML parsing.
+Deployment keeps personal data out of this repository:
+
+```mermaid
+flowchart LR
+    PUB["Public repo<br/>code, tests, CI"] -->|"pip install from GitHub"| PRIV["Private runner repo<br/>daily GitHub Actions run,<br/>secrets, SQLite as artifact"]
+    PRIV --> TG["Telegram"]
 ```
 
 Shared ISBN normalization lives in `isbn.py`, title comparison in `titles.py`, progress output in `progress.py` and console, Markdown and Telegram formatting (including showing each book once) in `output.py`; SQLite schema/migrations and the `open_database()` context manager remain in `database.py`; `models.py` contains the typed structures passed between layers.
@@ -198,15 +237,19 @@ TELEGRAM_CHAT_ID=...
 ## Development checks
 
 ```bash
+ruff check .
+ruff format --check .
 mypy
 python -m pytest --cov=library_tracker --cov-report=term-missing -v
 ```
+
+`ruff format .` formats the code (line length 100); the one-time reformat commit is listed in `.git-blame-ignore-revs`, so `git blame` skips it.
 
 The refactored test suite favors focused behavioral tests over maintaining a specific coverage percentage.
 
 ## Automation
 
-The public repository only runs CI (`mypy` and `pytest`) on pushes and pull requests.
+The public repository only runs CI (`ruff`, `mypy` and `pytest`) on pushes and pull requests.
 
 Scheduled runs that use personal credentials or produce personal data (library scrape, SQLite database, results overview) run in a separate private repository, so logs and artifacts are never public. See [docs/private-runner](docs/private-runner/README.md) for the workflow template and setup.
 
@@ -218,7 +261,7 @@ The scheduled pipeline (`sync --telegram`) runs these steps once a day; every st
 4. read the library Merkliste
 5. remove e-book-only entries and books that moved to a finished READO list or left the second wishlist (books still on a wishlist are kept)
 6. add newly found wishlist books and newly found editions of wishlist books (no e-books); if anything was added or removed, read the Merkliste again in a fresh library session
-7. send the Telegram overview (available, orderable, added, removed, warnings; each book listed once even with several editions), but only if it differs from the last message; runs with warnings always send; books on the optional second wishlist get their own section)
+7. send the Telegram overview (loans due in the next 3 days first, then available, orderable, added, removed, warnings; each book listed once even with several editions), but only if it differs from the last message; runs with warnings always send, and so does every run while a loan is due soon; books on the optional second wishlist get their own section)
 
 
 Planned features are listed in the [roadmap](ROADMAP.md).

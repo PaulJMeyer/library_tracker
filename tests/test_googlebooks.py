@@ -6,9 +6,7 @@ import requests
 from library_tracker.clients.googlebooks import (
     GoogleBooksClient,
     GoogleBooksError,
-
 )
-
 
 TEST_ISBN = "9780000000106"
 
@@ -20,14 +18,10 @@ def make_response(payload: dict[str, object]) -> Mock:
     return response
 
 
-
 def test_google_books_client_sets_api_key_header() -> None:
     client = GoogleBooksClient("test-api-key")
 
-    assert (
-        client.session.headers["X-Goog-Api-Key"]
-        == "test-api-key"
-    )
+    assert client.session.headers["X-Goog-Api-Key"] == "test-api-key"
 
 
 def test_resolve_isbn_returns_found() -> None:
@@ -68,13 +62,9 @@ def test_resolve_isbn_returns_found() -> None:
             "get",
             return_value=response,
         ),
-        patch(
-            "library_tracker.clients.googlebooks.time.sleep"
-        ),
+        patch("library_tracker.clients.googlebooks.time.sleep"),
     ):
-        result = client.resolve_isbns(
-            [TEST_ISBN]
-        )
+        result = client.resolve_isbns([TEST_ISBN])
 
     assert result == [
         {
@@ -118,13 +108,9 @@ def test_resolve_isbn_returns_not_found() -> None:
             "get",
             return_value=response,
         ),
-        patch(
-            "library_tracker.clients.googlebooks.time.sleep"
-        ),
+        patch("library_tracker.clients.googlebooks.time.sleep"),
     ):
-        result = client.resolve_isbns(
-            [TEST_ISBN]
-        )
+        result = client.resolve_isbns([TEST_ISBN])
 
     assert result == [
         {
@@ -170,13 +156,9 @@ def test_resolve_isbn_ignores_wrong_isbn() -> None:
             "get",
             return_value=response,
         ),
-        patch(
-            "library_tracker.clients.googlebooks.time.sleep"
-        ),
+        patch("library_tracker.clients.googlebooks.time.sleep"),
     ):
-        result = client.resolve_isbns(
-            [TEST_ISBN]
-        )
+        result = client.resolve_isbns([TEST_ISBN])
 
     assert result[0]["status"] == "not_found"
 
@@ -221,13 +203,9 @@ def test_resolve_isbn_returns_ambiguous() -> None:
             "get",
             return_value=response,
         ),
-        patch(
-            "library_tracker.clients.googlebooks.time.sleep"
-        ),
+        patch("library_tracker.clients.googlebooks.time.sleep"),
     ):
-        result = client.resolve_isbns(
-            [TEST_ISBN]
-        )
+        result = client.resolve_isbns([TEST_ISBN])
 
     assert result == [
         {
@@ -240,10 +218,7 @@ def test_resolve_isbn_returns_ambiguous() -> None:
             "publisher": None,
             "published_date": None,
             "identifiers": [],
-            "error_message": (
-                "ISBN matched multiple "
-                "Google Books volumes."
-            ),
+            "error_message": ("ISBN matched multiple Google Books volumes."),
         }
     ]
 
@@ -257,14 +232,10 @@ def test_resolve_isbn_raises_on_request_error() -> None:
             "get",
             side_effect=requests.Timeout,
         ),
-        patch(
-            "library_tracker.clients.googlebooks.time.sleep"
-        ),
+        patch("library_tracker.clients.googlebooks.time.sleep"),
         pytest.raises(
             GoogleBooksError,
             match="Google Books request failed",
         ),
     ):
-        client.resolve_isbns(
-            [TEST_ISBN]
-        )
+        client.resolve_isbns([TEST_ISBN])

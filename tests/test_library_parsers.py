@@ -1,12 +1,11 @@
 import pytest
-from bs4 import BeautifulSoup
 
 from library_tracker.parsers.library import (
     classify_item,
     clean_text,
-    is_orderable,
     extract_csid,
     extract_due_date,
+    is_orderable,
     normalize_copy_status,
     parse_availability_page,
     parse_catalog_hit_urls,
@@ -81,7 +80,7 @@ def test_parse_memorize_page() -> None:
       <input name="selectedMemorizeList" value=""><input name="displayType" value="short">
       <input name="CSId" value="test-csid">
       <div class="row border-bottom">
-        <input type="checkbox" value="uuid-1">
+        <input type="checkbox" name="selectedMemListentries[0]" value="uuid-1">
         <a href="/webOPACClient/availability.do?methodToCall=runMemorizeAvailability">Titel</a>
       </div>
     </form>
@@ -89,6 +88,7 @@ def test_parse_memorize_page() -> None:
     page = parse_memorize_page(html, 1)
     assert page["cs_id"] == "test-csid"
     assert page["entries"][0]["uuid"] == "uuid-1"
+    assert page["entries"][0]["field"] == "selectedMemListentries[0]"
     assert page["entries"][0]["availability_link"].startswith("https://opac.stabi-hb.de/")
 
 
@@ -106,7 +106,9 @@ def test_parse_catalog_hits() -> None:
     <a href="singleHit.do?methodToCall=showHit&identifier=one">A</a>
     <a href="singleHit.do?methodToCall=showHit&identifier=two">B</a>
     """
-    assert len(parse_catalog_hit_urls(html, "https://opac.stabi-hb.de/webOPACClient/search.do")) == 2
+    assert (
+        len(parse_catalog_hit_urls(html, "https://opac.stabi-hb.de/webOPACClient/search.do")) == 2
+    )
 
     single_html = """
     <a href="/webOPACClient/singleHit.do?methodToCall=activateTab&tab=showTitleActive">Titel</a>

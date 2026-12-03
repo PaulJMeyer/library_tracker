@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 
 from library_tracker.clients.dnb import DnbError
 from library_tracker.clients.googlebooks import GoogleBooksError
@@ -40,8 +41,6 @@ from library_tracker.services.library_matching import (
     match_wishlist_books,
     search_catalog,
 )
-from library_tracker.services.reado_lists import plan_reado_lists
-from library_tracker.services.sync import run_sync
 from library_tracker.services.library_scrape import scrape_library
 from library_tracker.services.loan_statistics import get_loan_statistics
 from library_tracker.services.merkliste_cleanup import (
@@ -55,7 +54,9 @@ from library_tracker.services.metadata import (
     resolve_openlibrary,
     sync_openlibrary_editions,
 )
+from library_tracker.services.reado_lists import plan_reado_lists
 from library_tracker.services.reado_sync import sync_lists
+from library_tracker.services.sync import run_sync
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -72,6 +73,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands.add_parser("telegram-test", help="Send a Telegram test message.")
     commands.add_parser("status", help="Show database statistics and the last sync run.")
+    demo = commands.add_parser(
+        "demo",
+        help="Try the daily pipeline offline with fictional sample data (no accounts needed).",
+    )
+    demo.add_argument(
+        "--db",
+        type=Path,
+        default=None,
+        help="Keep the demo database at this path (default: a temporary file).",
+    )
 
     history = commands.add_parser("history", help="Show stored history for one copy.")
     history.add_argument("media_number")
@@ -187,11 +198,7 @@ def _run_reado(*, headless: bool, wishlist_only: bool) -> int:
     if "wishlist" not in list_types:
         return 1
     entries, results = sync_lists(headless=headless, list_types=list_types, urls=plan.urls)
-    total_new = {
-        entry["isbn13"]
-        for result in results.values()
-        for entry in result["new_entries"]
-    }
+    total_new = {entry["isbn13"] for result in results.values() for entry in result["new_entries"]}
 
     for list_type in list_types:
         result = results[list_type]
@@ -313,6 +320,15 @@ def _timestamp() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def _run_demo(database: Path | None) -> int:
+    from library_tracker.demo.runner import run_demo, telegram_preview
+
+    report, message = run_demo(database)
+    print("\nSo sähe die Telegram-Nachricht aus:\n")
+    print(telegram_preview(message))
+    return 1 if report.warnings else 0
+
+
 def _run_status() -> int:
     with open_database() as connection:
         print(format_database_status(get_database_status(connection)))
@@ -347,6 +363,7 @@ def _run_sync(*, telegram: bool, always: bool = False) -> int:
         else:
             message = format_telegram_message(
                 report.scrape["items"],
+                loans=report.scrape["loans"],
                 added_titles=report.added_titles,
                 warnings=report.warnings,
                 review_titles=report.review_titles,
@@ -416,7 +433,7 @@ def _run_scrape(*, telegram: bool) -> int:
     result = scrape_library()
     print_scrape_result(result)
     if client is not None:
-        client.send_message(format_telegram_message(result["items"]))
+        client.send_message(format_telegram_message(result["items"], loans=result["loans"]))
         print("Telegram overview sent.")
     return 0
 
@@ -436,6 +453,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_telegram_test()
         if args.command == "status":
             return _run_status()
+        if args.command == "demo":
+            return _run_demo(args.db)
         if args.command == "history":
             return _run_history(str(args.media_number))
         if args.command == "loan-stats":

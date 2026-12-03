@@ -4,9 +4,7 @@ import pytest
 import requests
 
 from library_tracker.clients.library import (
-    ACCOUNT_URL,
     CATALOG_SEARCH_URL,
-    LOGIN_URL,
     LibraryClient,
     LibraryClientError,
 )
@@ -107,19 +105,85 @@ def test_get_all_memorize_pages_and_remove_entries() -> None:
     assert len(pages) == 1
     assert get.call_count == 2
 
-    page: MemorizePage = {
-        "cur_pos": "1",
-        "cs_id": "csid",
+
+def _memorize_page(cur_pos: str, uuids: list[str]) -> MemorizePage:
+    return {
+        "cur_pos": cur_pos,
+        "cs_id": f"csid{cur_pos}",
         "display_type": "short",
         "selected_memorize_list": "",
-        "entries": [],
+        "entries": [
+            {"uuid": uuid, "availability_link": "", "field": f"selectedMemListentries[{index}]"}
+            for index, uuid in enumerate(uuids)
+        ],
     }
-    with patch(
-        "library_tracker.clients.library._get",
-        return_value=response(status=200),
-    ) as get:
-        assert client.remove_entries(page, ["a", "b"]) is True
-    assert get.call_args.kwargs["params"]["selectedMemListentries[1]"] == "b"
+
+
+def _fresh_clients() -> LibraryClient:
+    return LibraryClient(Mock(spec=requests.Session), "fresh")
+
+
+def test_remove_entries_does_nothing_without_entries() -> None:
+    client = LibraryClient(Mock(spec=requests.Session), "csid")
+    with patch.object(LibraryClient, "login") as login:
+        assert client.remove_entries([]) is True
+    login.assert_not_called()
+
+
+def test_remove_entries_deletes_from_the_current_page_and_checks_the_result() -> None:
+    client = LibraryClient(Mock(spec=requests.Session), "csid")
+    before = [_memorize_page("1", ["a", "x"]), _memorize_page("11", ["b"])]
+    after_a = [_memorize_page("1", ["x", "b"])]  # b moved up to the first page
+    after_b = [_memorize_page("1", ["x"])]
+    with (
+        patch.object(client, "get_all_memorize_pages", side_effect=[before, after_a, after_b]),
+        patch("library_tracker.clients.library._get", return_value=response()) as get,
+        patch.object(LibraryClient, "login", side_effect=_fresh_clients) as login,
+    ):
+        assert client.remove_entries(["a", "b"]) is True
+    # One new session per delete and one for the check.
+    assert login.call_count == 3
+    deletes = [call.kwargs["params"] for call in get.call_args_list]
+    # Each entry is named by its own checkbox field on the page it is on now.
+    assert [d["curPos"] for d in deletes] == ["1", "1"]
+    assert deletes[0]["selectedMemListentries[0]"] == "a"
+    assert deletes[1]["selectedMemListentries[1]"] == "b"
+    assert "selectedMemListentries[0]" not in deletes[1]
+
+
+def test_remove_entries_raises_when_other_entries_disappear() -> None:
+    client = LibraryClient(Mock(spec=requests.Session), "csid")
+    before = [_memorize_page("1", ["x", "a"])]
+    wrong_one_gone = [_memorize_page("1", ["a"])]
+    with (
+        patch.object(client, "get_all_memorize_pages", side_effect=[before, wrong_one_gone]),
+        patch("library_tracker.clients.library._get", return_value=response()),
+        patch.object(LibraryClient, "login", side_effect=_fresh_clients),
+        pytest.raises(LibraryClientError, match="1 andere"),
+    ):
+        client.remove_entries(["a"])
+
+
+def test_remove_entries_reports_a_delete_the_opac_ignored() -> None:
+    client = LibraryClient(Mock(spec=requests.Session), "csid")
+    still_there = [_memorize_page("1", ["a"])]
+    with (
+        patch.object(client, "get_all_memorize_pages", return_value=still_there),
+        patch("library_tracker.clients.library._get", return_value=response(status=200)),
+        patch.object(LibraryClient, "login", side_effect=_fresh_clients),
+    ):
+        assert client.remove_entries(["a"]) is False
+
+
+def test_remove_entries_skips_entries_that_are_already_gone() -> None:
+    client = LibraryClient(Mock(spec=requests.Session), "csid")
+    with (
+        patch.object(client, "get_all_memorize_pages", return_value=[_memorize_page("1", ["x"])]),
+        patch("library_tracker.clients.library._get") as get,
+        patch.object(LibraryClient, "login", side_effect=_fresh_clients),
+    ):
+        assert client.remove_entries(["a"]) is True
+    get.assert_not_called()
 
 
 def test_account_availability_and_catalog_requests() -> None:
@@ -162,7 +226,9 @@ def test_get_reports_cause_after_retries() -> None:
     session.get.side_effect = requests.ConnectionError()
     with (
         patch("library_tracker.clients.library.time.sleep"),
-        pytest.raises(LibraryClientError, match=r"ConnectionError\): https://example.com/search.do$"),
+        pytest.raises(
+            LibraryClientError, match=r"ConnectionError\): https://example.com/search.do$"
+        ),
     ):
         _get(session, "https://example.com/search.do?CSId=secret")
     assert session.get.call_count == 3

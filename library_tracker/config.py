@@ -6,7 +6,6 @@ from dotenv import load_dotenv
 
 from library_tracker.models import ReadoListType
 
-
 load_dotenv()
 
 LIBRARY_BASE_URL = "https://opac.stabi-hb.de"

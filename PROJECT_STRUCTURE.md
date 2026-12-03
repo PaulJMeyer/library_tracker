@@ -28,6 +28,11 @@ library_tracker/
 │   ├── parsers/
 │   │   ├── __init__.py
 │   │   └── library.py
+│   ├── demo/
+│   │   ├── __init__.py
+│   │   ├── opac.py
+│   │   ├── runner.py
+│   │   └── sample_data.py
 │   ├── repositories/
 │   │   ├── __init__.py
 │   │   ├── availability.py
@@ -53,6 +58,7 @@ library_tracker/
 │   ├── conftest.py
 │   ├── test_cli.py
 │   ├── test_database.py
+│   ├── test_demo.py
 │   ├── test_dnb.py
 │   ├── test_entrypoint.py
 │   ├── test_googlebooks.py
@@ -75,6 +81,7 @@ library_tracker/
 │   ├── AI_CONTEXT.md
 │   └── workflows/
 │       └── ci.yml
+├── .git-blame-ignore-revs
 ├── docs/
 │   └── private-runner/
 │       ├── README.md
@@ -103,6 +110,8 @@ clients/     repositories/
 parsers/        SQLite
 
 shared: config.py, isbn.py, models.py, database.py, output.py, progress.py, titles.py
+
+demo/ uses services/ with an offline library client instead of clients/library.py
 ```
 
 The important rule is that the CLI routes commands but does not contain the business workflows. External HTTP details live in clients; SQL lives in repositories; multi-step operations live in services.
@@ -133,7 +142,8 @@ Formatting only, no network or database access:
 
 - console and Markdown output of the library scrape
 - `merge_duplicate_items()`: shows each book once when several editions are on the Merkliste (same title key and same numbers such as "Band 2", so series volumes stay separate)
-- `format_telegram_message()`: HTML overview with "Ausleihbar", "Bestellbar" (both with page counts), added/removed titles, "Bitte prüfen", warnings and the optional second-wishlist section
+- `due_soon_loans()` / `format_loan_reminders()`: loans due within 3 days (overdue included), shown first as "Bald zurückgeben" with a daily countdown ("fällig morgen", "in 2 Tagen")
+- `format_telegram_message()`: HTML overview with the loan reminder, "Ausleihbar", "Bestellbar" (both with page counts), added/removed titles, "Bitte prüfen", warnings and the optional second-wishlist section
 - `format_match_report()` for `match-report`
 
 ### `progress.py`
@@ -163,6 +173,7 @@ Typed contracts shared between layers. Important groups:
 Owns SQLite infrastructure only:
 
 - connection creation (`get_connection()`, path `data/library_tracker.db` unless given)
+- `use_database(path)`: context manager that points `open_database()` at another file (used by the demo mode)
 - `open_database()`: context manager used by services and the CLI; opens, initializes and closes the database
 - foreign-key activation
 - complete schema initialization
@@ -311,7 +322,7 @@ State of the Merkliste cleanup per READO book (`removed`, `not_on_merkliste`, `n
 
 ### `repositories/telegram_overviews.py`
 
-Fingerprint (hash) of the last Telegram overview per chat, so `sync --telegram` only sends when the overview changed. The date line does not count.
+Fingerprint (hash) of the last Telegram overview per chat, so `sync --telegram` only sends when the overview changed. The date line does not count; the loan reminder counts down daily, so the overview is sent every day while a loan is due soon.
 
 ## Services
 
@@ -347,12 +358,12 @@ Orchestrates cached external metadata work:
 - direct catalog search for one ISBN
 - prioritized matching for one active READO wishlist book
 - `match_wishlist_books`: incremental search for all editions of all wishlist books (15 new ISBNs per book and run, books without a hit first, at most 150 ISBNs per run for further editions, recheck misses after 30 days)
-- `add_matches_to_merkliste`: open each found edition's catalog hit and follow only its "in die Merkliste" link; skips catalog records already on the Merkliste (copy numbers, title as fallback) and e-book-only records (status `ebook`)
+- `add_matches_to_merkliste`: open each found edition's catalog hit and follow only its "in die Merkliste" link; skips catalog records already on the Merkliste (copy numbers, title as fallback) and e-book-only records (status `ebook`). English editions are only added when the catalog has no other edition that is not e-book only; once an edition turns out to be e-book only, the English editions of that book are tried in the same run. Before adding, editions marked `added`/`already_listed` whose copy numbers are no longer on the Merkliste are reset, so they are added again
 - `build_match_report`: diagnostic report from stored state
 
 ### `services/merkliste_cleanup.py`
 
-Removes e-book-only entries (online branch) from the Merkliste, and books that are on a finished READO list (TBR, reading, completed, abandoned) and not on the wishlist from the Merkliste. It removes every edition: Merkliste entries matching a stored catalog title or copy number of any found edition, otherwise it uses one catalog search per book (30 per run). Each book is checked once (`merkliste_removals`); failed removals are retried, and a book that returns to a wishlist is put on the Merkliste again and can be removed again later. Entries that belong to a book still on a wishlist are never removed.
+Removes e-book-only entries (online branch) from the Merkliste, and books that are on a finished READO list (TBR, reading, completed, abandoned) and not on the wishlist from the Merkliste. It removes every edition: Merkliste entries matching a stored catalog title or copy number of any found edition, otherwise it uses one catalog search per book (30 per run). Each book is checked once (`merkliste_removals`); failed removals are retried, and a book that returns to a wishlist is put on the Merkliste again and can be removed again later. Entries that belong to a book still on a wishlist are never removed. `LibraryClient.remove_entries()` deletes each entry from a freshly loaded Merkliste page that still shows it (named by its own checkbox field on that page) and then reads the Merkliste again, each delete and the final check in a new OPAC session (paging in an older session can stop after the first page); it returns True only when the entries are gone, because the OPAC also answers ignored deletes with HTTP 200. If other entries disappeared as well, it raises an error, so the run reports a failed removal.
 
 ### `services/loan_statistics.py`
 
@@ -360,7 +371,17 @@ Computes the loan quota per Merkliste title from the daily copy statuses (`loan-
 
 ### `services/sync.py`
 
-Runs the full pipeline step by step (READO lists one by one, metadata, catalog search, Merkliste read/clean up/add, re-read in a fresh library session after changes, assignment of titles to the second wishlist). A failing step is recorded as a warning and the remaining steps still run. A READO list that is now empty but had books before adds one warning. The CLI then formats the Telegram overview and sends it if it changed (or if there are warnings), and logs the run in `sync_runs`.
+Runs the full pipeline step by step (READO lists one by one, metadata, catalog search, Merkliste read/clean up/add, re-read in a fresh library session after changes, assignment of titles to the second wishlist). A failing step is recorded as a warning and the remaining steps still run. A READO list that is now empty but had books before adds one warning. `run_library_steps()` holds the steps that need a logged-in library (catalog search to Merkliste re-read), so the demo mode can run them against its offline catalog. The CLI then formats the Telegram overview and sends it if it changed (or if there are warnings), and logs the run in `sync_runs`.
+
+## Demo mode
+
+### `demo/`
+
+`library-tracker demo` tries the pipeline without accounts or network:
+
+- `sample_data.py`: fictional READO books, catalog records and one loan; each book shows one rule (two editions shown once, free branch copy, reference-only copy, DNB edition, single volume for review, e-book, finished book, not in the catalog)
+- `opac.py`: `DemoLibraryClient`, a `LibraryClient` subclass that renders small OPAC-like HTML pages, so the real parsers and services run unchanged (same guard against non-Merkliste catalog actions)
+- `runner.py`: seeds the READO and metadata tables in a temporary database (`use_database()`), runs `run_library_steps()` and returns the report and the Telegram message
 
 ## SQLite data model
 
@@ -409,12 +430,13 @@ The refactored suite is smaller and more focused. It covers:
 - service orchestration
 - CLI routing and entry point
 - console/Markdown output
+- demo mode (offline end-to-end run of the library steps)
 
 SQLite tests use temporary databases. External requests are mocked; pytest does not make live API/catalog calls.
 
 ## Automation
 
-`ci.yml` runs type checking and tests on pushes/PRs to `master`.
+`ci.yml` runs `ruff check`, `ruff format --check`, type checking and tests on pushes/PRs to `master`. `.git-blame-ignore-revs` lists commits that only reformat code.
 
 Scheduled, authenticated runs live in a separate private repository. `docs/private-runner/daily.yml` is the workflow template: it installs the package from this repository, restores and uploads the SQLite artifact privately and keeps `results.md` out of Git.
 

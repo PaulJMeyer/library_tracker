@@ -1,4 +1,5 @@
 """Daily pipeline: READO lists -> metadata -> catalog matches -> Merkliste -> overview."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -12,9 +13,8 @@ from library_tracker.clients.openlibrary import OpenLibraryError
 from library_tracker.clients.reado import ReadoError
 from library_tracker.config import READO_LIST_LABELS, ConfigurationError
 from library_tracker.database import open_database
-from library_tracker.progress import log
-from library_tracker.titles import merkliste_title_key
 from library_tracker.models import ReadoListType, ScrapeResult
+from library_tracker.progress import log
 from library_tracker.repositories.library_matches import get_wishlist_catalog_titles
 from library_tracker.services.library_matching import (
     add_matches_to_merkliste,
@@ -34,6 +34,7 @@ from library_tracker.services.metadata import (
 )
 from library_tracker.services.reado_lists import plan_reado_lists
 from library_tracker.services.reado_sync import sync_lists
+from library_tracker.titles import merkliste_title_key
 
 EXPECTED_ERRORS = (
     ConfigurationError,
@@ -123,7 +124,28 @@ def run_sync(
     library = report.step("Bibliothek-Login", lambda: client or LibraryClient.login())
     if library is None:
         return report
+    run_library_steps(report, library, fresh_login=fresh_login, log=log)
+    if report.scrape is None:
+        return report
 
+    if "second_wishlist" in plan.urls:
+        titles = report.step("Zweite Wunschliste zuordnen", _wishlist_titles)
+        if titles is not None:
+            report.own_wishlist_titles, report.second_wishlist_titles = titles
+    return report
+
+
+def run_library_steps(
+    report: SyncReport,
+    library: LibraryClient,
+    *,
+    fresh_login: Callable[[], LibraryClient],
+    log: Callable[[str], None] = log,
+) -> None:
+    """Catalog search, Merkliste read, cleanup and additions with a logged-in library.
+
+    Fills `report`; `report.scrape` stays None when the Merkliste could not be read.
+    The demo mode runs these steps against an offline catalog."""
     summary = report.step("Katalogsuche", lambda: match_wishlist_books(library))
     if summary:
         log(
@@ -135,9 +157,10 @@ def run_sync(
 
     report.scrape = report.step("Merkliste lesen", lambda: scrape_library(library))
     if report.scrape is None:
-        return report
+        return
 
-    # Removing first keeps the Merkliste page data from the scrape valid.
+    # Removing before adding: the cleanup works on the Merkliste as just read, and
+    # each removal runs in its own fresh OPAC session (see LibraryClient.remove_entries).
     scrape = report.scrape
     removals = report.step("Merkliste aufräumen", lambda: _clean_up_merkliste(scrape, library))
     if removals:
@@ -147,7 +170,9 @@ def run_sync(
             report.warnings.append(f"{failed_removals} Titel nicht von der Merkliste entfernt")
 
     removed = {merkliste_title_key(title) for title in report.removed_titles}
-    existing = [title for title in scrape["all_titles"] if merkliste_title_key(title) not in removed]
+    existing = [
+        title for title in scrape["all_titles"] if merkliste_title_key(title) not in removed
+    ]
     existing_media = [
         number
         for entry in scrape["entries"]
@@ -178,9 +203,3 @@ def run_sync(
                 "verwende die erste Lesung."
             )
             report.warnings.append("Merkliste nach dem Ergänzen unvollständig gelesen")
-
-    if "second_wishlist" in plan.urls:
-        titles = report.step("Zweite Wunschliste zuordnen", _wishlist_titles)
-        if titles is not None:
-            report.own_wishlist_titles, report.second_wishlist_titles = titles
-    return report

@@ -106,7 +106,9 @@ def test_describe_metadata_explains_missing_steps() -> None:
     from library_tracker.services.library_matching import describe_metadata
 
     assert describe_metadata(_state())[0] == "nicht abgefragt"
-    assert describe_metadata(_state(ol_status="resolved", ol_source="openlibrary", editions="synced")) == (
+    assert describe_metadata(
+        _state(ol_status="resolved", ol_source="openlibrary", editions="synced")
+    ) == (
         "Open Library",
         None,
     )
@@ -116,9 +118,10 @@ def test_describe_metadata_explains_missing_steps() -> None:
     assert describe_metadata(_state(ol_status="not_found", gb_status="not_found"))[1] == (
         "Weder Open Library, Google Books noch DNB kennen die ISBN"
     )
-    assert describe_metadata(
-        _state(ol_status="not_found", gb_status="not_found", dnb_status=None)
-    )[1] == "DNB-Abfrage ausstehend (dnb-editions)"
+    assert (
+        describe_metadata(_state(ol_status="not_found", gb_status="not_found", dnb_status=None))[1]
+        == "DNB-Abfrage ausstehend (dnb-editions)"
+    )
     assert describe_metadata(
         _state(ol_status="not_found", gb_status="not_found", dnb_status="found")
     ) == ("DNB", None)
@@ -185,7 +188,9 @@ def _plan(list_types: tuple[str, ...]):  # type: ignore[no-untyped-def]
     return ReadoListPlan(urls={t: f"https://reado.app/de/lists/{t}" for t in list_types})  # type: ignore[misc]
 
 
-def one_book_lists(*, headless: bool, list_types: tuple[str, ...], **_: object) -> tuple[dict, dict]:
+def one_book_lists(
+    *, headless: bool, list_types: tuple[str, ...], **_: object
+) -> tuple[dict, dict]:
     """Stand-in for sync_lists: every list has one book and nothing changed."""
     entry = {"isbn13": "9780000000001", "reado_url": "https://reado.app/de/book/a/9780000000001"}
     return (
@@ -199,7 +204,9 @@ def test_run_sync_continues_after_failed_steps() -> None:
     from library_tracker.clients.reado import ReadoError
     from library_tracker.services import sync
 
-    def fake_sync_lists(*, headless: bool, list_types: tuple[str, ...], **_: object) -> tuple[dict, dict]:
+    def fake_sync_lists(
+        *, headless: bool, list_types: tuple[str, ...], **_: object
+    ) -> tuple[dict, dict]:
         if list_types == ("abandoned",):
             raise ReadoError("No book links appeared on the READO list.")
         return one_book_lists(headless=headless, list_types=list_types)
@@ -234,15 +241,16 @@ def test_run_sync_continues_after_failed_steps() -> None:
             "remove_finished_from_merkliste",
             return_value=[("2", "Finished", "removed")],
         ) as remove,
-        patch.object(
-            sync, "add_matches_to_merkliste", return_value=[("1", "New", "added")]
-        ) as add,
+        patch.object(sync, "add_matches_to_merkliste", return_value=[("1", "New", "added")]) as add,
         patch.object(sync, "log"),
     ):
         report = sync.run_sync(client=client, fresh_login=lambda: client, log=lambda _: None)
 
     # The failing READO list does not stop the wishlist from being synced.
-    assert [call.kwargs["list_types"] for call in reado.call_args_list] == [("wishlist",), ("abandoned",)]
+    assert [call.kwargs["list_types"] for call in reado.call_args_list] == [
+        ("wishlist",),
+        ("abandoned",),
+    ]
     assert report.warnings == ["READO-Liste Abgebrochen fehlgeschlagen", "DNB fehlgeschlagen"]
     assert report.added_titles == ["New"]
     assert report.removed_titles == ["Finished"]
@@ -266,7 +274,13 @@ def test_second_wishlist_heading(monkeypatch) -> None:  # type: ignore[no-untype
 def test_run_sync_assigns_second_wishlist_titles() -> None:
     from library_tracker.services import sync
 
-    scrape_result = {"total_entries": 1, "items": [], "loans": [], "all_titles": ["A"], "entries": []}
+    scrape_result = {
+        "total_entries": 1,
+        "items": [],
+        "loans": [],
+        "all_titles": ["A"],
+        "entries": [],
+    }
     client = Mock(spec=LibraryClient)
     with (
         patch.object(sync, "plan_reado_lists", return_value=_plan(("wishlist", "second_wishlist"))),
@@ -314,7 +328,9 @@ def _run_sync_with_lists(sync_lists: object) -> object:
 def test_run_sync_accepts_an_empty_reado_list() -> None:
     from library_tracker.services import sync
 
-    def empty_abandoned(*, headless: bool, list_types: tuple[str, ...], **_: object) -> tuple[dict, dict]:
+    def empty_abandoned(
+        *, headless: bool, list_types: tuple[str, ...], **_: object
+    ) -> tuple[dict, dict]:
         if list_types == ("abandoned",):
             return {"abandoned": []}, {"abandoned": {"new_entries": [], "removed_isbns": []}}
         return one_book_lists(headless=headless, list_types=list_types)
@@ -329,7 +345,9 @@ def test_run_sync_accepts_an_empty_reado_list() -> None:
 def test_run_sync_warns_once_when_a_list_lost_all_books() -> None:
     from library_tracker.services import sync
 
-    def emptied_wishlist(*, headless: bool, list_types: tuple[str, ...], **_: object) -> tuple[dict, dict]:
+    def emptied_wishlist(
+        *, headless: bool, list_types: tuple[str, ...], **_: object
+    ) -> tuple[dict, dict]:
         if list_types == ("wishlist",):
             return {"wishlist": []}, {"wishlist": {"new_entries": [], "removed_isbns": ["1", "2"]}}
         return one_book_lists(headless=headless, list_types=list_types)

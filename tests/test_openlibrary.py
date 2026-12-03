@@ -3,8 +3,7 @@ from unittest.mock import Mock, patch
 import pytest
 import requests
 
-from library_tracker.clients.openlibrary import (OpenLibraryClient, OpenLibraryError, _parse_edition)
-
+from library_tracker.clients.openlibrary import OpenLibraryClient, OpenLibraryError, _parse_edition
 
 TEST_ISBN = "9780000000106"
 
@@ -17,20 +16,13 @@ def make_response(payload: dict[str, object]) -> Mock:
 
 
 def test_openlibrary_client_sets_user_agent() -> None:
-    client = OpenLibraryClient(
-        "test@example.com"
-    )
+    client = OpenLibraryClient("test@example.com")
 
-    assert client.session.headers["User-Agent"] == (
-        "library-tracker/1.0 "
-        "(test@example.com)"
-    )
+    assert client.session.headers["User-Agent"] == ("library-tracker/1.0 (test@example.com)")
 
 
 def test_resolve_isbn_returns_work() -> None:
-    client = OpenLibraryClient(
-        "test@example.com"
-    )
+    client = OpenLibraryClient("test@example.com")
 
     response = make_response(
         {
@@ -53,13 +45,9 @@ def test_resolve_isbn_returns_work() -> None:
             "get",
             return_value=response,
         ),
-        patch(
-            "library_tracker.clients.openlibrary.time.sleep"
-        ),
+        patch("library_tracker.clients.openlibrary.time.sleep"),
     ):
-        result = client.resolve_isbns(
-            [TEST_ISBN]
-        )
+        result = client.resolve_isbns([TEST_ISBN])
 
     assert result == [
         {
@@ -73,9 +61,7 @@ def test_resolve_isbn_returns_work() -> None:
 
 
 def test_resolve_isbn_returns_not_found() -> None:
-    client = OpenLibraryClient(
-        "test@example.com"
-    )
+    client = OpenLibraryClient("test@example.com")
 
     search_response = make_response(
         {
@@ -95,13 +81,9 @@ def test_resolve_isbn_returns_not_found() -> None:
                 isbn_response,
             ],
         ),
-        patch(
-            "library_tracker.clients.openlibrary.time.sleep"
-        ),
+        patch("library_tracker.clients.openlibrary.time.sleep"),
     ):
-        result = client.resolve_isbns(
-            [TEST_ISBN]
-        )
+        result = client.resolve_isbns([TEST_ISBN])
 
     assert result == [
         {
@@ -115,9 +97,7 @@ def test_resolve_isbn_returns_not_found() -> None:
 
 
 def test_resolve_isbn_returns_ambiguous() -> None:
-    client = OpenLibraryClient(
-        "test@example.com"
-    )
+    client = OpenLibraryClient("test@example.com")
 
     search_response = make_response(
         {
@@ -160,13 +140,9 @@ def test_resolve_isbn_returns_ambiguous() -> None:
                 isbn_response,
             ],
         ),
-        patch(
-            "library_tracker.clients.openlibrary.time.sleep"
-        ),
+        patch("library_tracker.clients.openlibrary.time.sleep"),
     ):
-        result = client.resolve_isbns(
-            [TEST_ISBN]
-        )
+        result = client.resolve_isbns([TEST_ISBN])
 
     assert result == [
         {
@@ -174,18 +150,13 @@ def test_resolve_isbn_returns_ambiguous() -> None:
             "status": "ambiguous",
             "work_key": None,
             "title": None,
-            "error_message": (
-                "ISBN is linked to multiple "
-                "Open Library works."
-            ),
+            "error_message": ("ISBN is linked to multiple Open Library works."),
         }
     ]
 
 
 def test_resolve_isbn_raises_on_request_error() -> None:
-    client = OpenLibraryClient(
-        "test@example.com"
-    )
+    client = OpenLibraryClient("test@example.com")
 
     with (
         patch.object(
@@ -193,23 +164,17 @@ def test_resolve_isbn_raises_on_request_error() -> None:
             "get",
             side_effect=requests.Timeout,
         ),
-        patch(
-            "library_tracker.clients.openlibrary.time.sleep"
-        ),
+        patch("library_tracker.clients.openlibrary.time.sleep"),
         pytest.raises(
             OpenLibraryError,
             match="Open Library request failed",
         ),
     ):
-        client.resolve_isbns(
-            [TEST_ISBN]
-        )
+        client.resolve_isbns([TEST_ISBN])
 
 
 def test_exact_isbn_fallback_resolves_work() -> None:
-    client = OpenLibraryClient(
-        "test@example.com"
-    )
+    client = OpenLibraryClient("test@example.com")
 
     search_response = make_response(
         {
@@ -238,13 +203,9 @@ def test_exact_isbn_fallback_resolves_work() -> None:
                 isbn_response,
             ],
         ),
-        patch(
-            "library_tracker.clients.openlibrary.time.sleep"
-        ),
+        patch("library_tracker.clients.openlibrary.time.sleep"),
     ):
-        result = client.resolve_isbns(
-            [TEST_ISBN]
-        )
+        result = client.resolve_isbns([TEST_ISBN])
 
     assert result == [
         {
@@ -258,9 +219,7 @@ def test_exact_isbn_fallback_resolves_work() -> None:
 
 
 def test_exact_isbn_fallback_returns_not_found_on_404() -> None:
-    client = OpenLibraryClient(
-        "test@example.com"
-    )
+    client = OpenLibraryClient("test@example.com")
 
     search_response = make_response(
         {
@@ -280,13 +239,9 @@ def test_exact_isbn_fallback_returns_not_found_on_404() -> None:
                 isbn_response,
             ],
         ),
-        patch(
-            "library_tracker.clients.openlibrary.time.sleep"
-        ),
+        patch("library_tracker.clients.openlibrary.time.sleep"),
     ):
-        result = client.resolve_isbns(
-            [TEST_ISBN]
-        )
+        result = client.resolve_isbns([TEST_ISBN])
 
     assert result == [
         {
@@ -395,16 +350,17 @@ def test_parse_english_edition_without_format() -> None:
 def test_parse_edition_ignores_irrelevant_editions(
     entry: dict[str, object],
 ) -> None:
-    assert _parse_edition(
-        "OL123W",
-        entry,
-    ) is None
+    assert (
+        _parse_edition(
+            "OL123W",
+            entry,
+        )
+        is None
+    )
 
 
 def test_get_work_editions_handles_pagination() -> None:
-    client = OpenLibraryClient(
-        "test@example.com"
-    )
+    client = OpenLibraryClient("test@example.com")
 
     first_response = make_response(
         {
@@ -462,23 +418,17 @@ def test_get_work_editions_handles_pagination() -> None:
             "library_tracker.clients.openlibrary.EDITION_PAGE_SIZE",
             2,
         ),
-        patch(
-            "library_tracker.clients.openlibrary.time.sleep"
-        ),
+        patch("library_tracker.clients.openlibrary.time.sleep"),
     ):
-        result = client.get_work_editions(
-            "OL123W"
-        )
+        result = client.get_work_editions("OL123W")
 
     assert len(result) == 3
-    assert {
-        edition["edition_key"]
-        for edition in result
-    } == {
+    assert {edition["edition_key"] for edition in result} == {
         "OL1M",
         "OL2M",
         "OL3M",
     }
+
 
 def test_parse_edition_infers_german_from_isbn_group() -> None:
     result = _parse_edition(
@@ -497,10 +447,13 @@ def test_parse_edition_infers_german_from_isbn_group() -> None:
 
 
 def test_parse_edition_without_language_and_foreign_isbn_is_ignored() -> None:
-    assert _parse_edition(
-        "OL123W",
-        {"key": "/books/OL9M", "title": "Unknown", "isbn_13": ["9780306406157"]},
-    ) is None
+    assert (
+        _parse_edition(
+            "OL123W",
+            {"key": "/books/OL9M", "title": "Unknown", "isbn_13": ["9780306406157"]},
+        )
+        is None
+    )
 
 
 def test_search_work_returns_first_matching_title_and_author() -> None:
@@ -522,7 +475,9 @@ def test_search_work_returns_first_matching_title_and_author() -> None:
 
 def test_search_work_returns_none_without_match() -> None:
     client = OpenLibraryClient("test@example.com")
-    payload: dict[str, object] = {"docs": [{"key": "/works/OL1W", "title": "Unrelated", "author_name": ["X"]}]}
+    payload: dict[str, object] = {
+        "docs": [{"key": "/works/OL1W", "title": "Unrelated", "author_name": ["X"]}]
+    }
     with patch.object(client.session, "get", return_value=make_response(payload)):
         assert client.search_work("Example Book", ["Jane Doe"]) is None
 

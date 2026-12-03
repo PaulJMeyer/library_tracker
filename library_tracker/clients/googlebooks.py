@@ -66,9 +66,7 @@ class GoogleBooksClient:
         return results
 
     def _resolve_isbn(self, isbn: str) -> GoogleBooksResolution:
-        response = self._request(
-            {"q": f"isbn:{isbn}", "printType": "books", "maxResults": 10}
-        )
+        response = self._request({"q": f"isbn:{isbn}", "printType": "books", "maxResults": 10})
         payload = response.json()
         items = payload.get("items", [])
         if not isinstance(items, list):
@@ -130,11 +128,8 @@ class GoogleBooksClient:
         for attempt in range(MAX_RETRIES):
             try:
                 response = self.session.get(GOOGLE_BOOKS_URL, params=params, timeout=30)
-                if (
-                    response.status_code in RETRYABLE_STATUS_CODES
-                    and attempt < MAX_RETRIES - 1
-                ):
-                    time.sleep(2 ** attempt)
+                if response.status_code in RETRYABLE_STATUS_CODES and attempt < MAX_RETRIES - 1:
+                    time.sleep(2**attempt)
                     continue
                 response.raise_for_status()
                 return response

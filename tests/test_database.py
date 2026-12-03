@@ -12,9 +12,7 @@ def test_connection_and_schema(tmp_path: Path) -> None:
         assert connection.execute("PRAGMA foreign_keys").fetchone() == (1,)
         tables = {
             row[0]
-            for row in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            )
+            for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
         assert {"copies", "reado_books", "openlibrary_editions"} <= tables
         initialize_database(connection)

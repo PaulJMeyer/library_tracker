@@ -1,4 +1,5 @@
 """Deutsche Nationalbibliothek (DNB) catalog via its public SRU interface."""
+
 from __future__ import annotations
 
 import re
@@ -9,8 +10,8 @@ from dataclasses import dataclass, field
 import requests
 
 from library_tracker.clients.openlibrary import authors_match, surname, titles_match
-from library_tracker.titles import normalize_title, strip_sort_markers
 from library_tracker.isbn import isbn10_to_isbn13, normalize_isbn
+from library_tracker.titles import normalize_title, strip_sort_markers
 
 DNB_SRU_URL = "https://services.dnb.de/sru/dnb"
 SRU_NS = "{http://www.loc.gov/zing/srw/}"

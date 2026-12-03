@@ -5,7 +5,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-
 DEFAULT_DB_PATH = Path("data/library_tracker.db")
 
 SCHEMA_SQL = """
@@ -208,8 +207,23 @@ CREATE TABLE IF NOT EXISTS telegram_overviews (
 """
 
 
+# Set by `use_database()`, e.g. for the demo mode, which must not touch the real database.
+_database_path: Path | None = None
+
+
+@contextmanager
+def use_database(path: Path) -> Iterator[None]:
+    """Let `open_database()` use `path` instead of the default database."""
+    global _database_path
+    previous, _database_path = _database_path, path
+    try:
+        yield
+    finally:
+        _database_path = previous
+
+
 def get_connection(path: Path | None = None) -> sqlite3.Connection:
-    path = path or DEFAULT_DB_PATH
+    path = path or _database_path or DEFAULT_DB_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
     connection.execute("PRAGMA foreign_keys = ON")
@@ -236,10 +250,7 @@ def initialize_database(connection: sqlite3.Connection) -> None:
 
 
 def _get_table_columns(connection: sqlite3.Connection, table_name: str) -> set[str]:
-    return {
-        str(row[1])
-        for row in connection.execute(f"PRAGMA table_info({table_name})")
-    }
+    return {str(row[1]) for row in connection.execute(f"PRAGMA table_info({table_name})")}
 
 
 def _migrate_library_matches_statuses(connection: sqlite3.Connection) -> None:

@@ -1,4 +1,5 @@
 """Which READO lists to read in this run, and from which URL."""
+
 from __future__ import annotations
 
 import os
@@ -76,9 +77,7 @@ def plan_reado_lists(read_profile: ProfileReader = read_profile_lists) -> ReadoL
                     f"READO-Liste {READO_LIST_LABELS[list_type]} steht nicht mehr im Profil, übersprungen"
                 )
 
-    second = _read_profile(
-        plan, READO_SECOND_PROFILE_ENV_VAR, read_profile, "Zweites READO-Profil"
-    )
+    second = _read_profile(plan, READO_SECOND_PROFILE_ENV_VAR, read_profile, "Zweites READO-Profil")
     if second is not None:
         if "wishlist" in second:
             plan.urls["second_wishlist"] = second["wishlist"]
@@ -86,5 +85,7 @@ def plan_reado_lists(read_profile: ProfileReader = read_profile_lists) -> ReadoL
             plan.warnings.append("Zweites READO-Profil zeigt keine Wishlist")
 
     if "wishlist" not in plan.urls:
-        plan.warnings.append("Keine READO-Wunschliste gefunden (READO_PROFILE oder READO_WISHLIST_URL)")
+        plan.warnings.append(
+            "Keine READO-Wunschliste gefunden (READO_PROFILE oder READO_WISHLIST_URL)"
+        )
     return plan

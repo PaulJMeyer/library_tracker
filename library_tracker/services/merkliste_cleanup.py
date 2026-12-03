@@ -1,22 +1,23 @@
 """Remove books from the library Merkliste once they are on a finished READO list,
 and e-books, which the overview does not show."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
 
 from library_tracker.clients.library import LibraryClient, LibraryClientError
-from library_tracker.titles import merkliste_title_key, strip_sort_markers
 from library_tracker.database import open_database
-from library_tracker.progress import log
 from library_tracker.models import MerklisteEntry
 from library_tracker.parsers.library import parse_single_hit
+from library_tracker.progress import log
 from library_tracker.repositories.merkliste_removals import (
     forget_removals_of_wishlist_books,
     get_finished_books_to_check,
     get_wishlist_merkliste_keys,
     save_removal_result,
 )
+from library_tracker.titles import merkliste_title_key, strip_sort_markers
 
 # Books without a stored catalog title need one catalog search each, so the first
 # run with a long "completed" list is spread over several days.
@@ -52,7 +53,7 @@ def remove_ebooks_from_merkliste(
         if not entry.get("ebook"):
             continue
         try:
-            removed = client.remove_entries(entry["page"], [entry["uuid"]])
+            removed = client.remove_entries([entry["uuid"]])
         except LibraryClientError as exc:
             progress(f"  Entfernen-Fehler bei {entry['title']}: {exc}")
             removed = False
@@ -99,9 +100,7 @@ def remove_finished_from_merkliste(
                     remaining = [e for e in remaining if not _matches(e, wanted, media_numbers)]
                     if not matching:
                         status = "not_on_merkliste"
-                    elif all(
-                        client.remove_entries(entry["page"], [entry["uuid"]]) for entry in matching
-                    ):
+                    elif all(client.remove_entries([entry["uuid"]]) for entry in matching):
                         status = "removed"
                     else:
                         status = "failed"

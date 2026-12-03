@@ -1,4 +1,5 @@
 """Progress output of long-running steps: stderr, so stdout stays for results."""
+
 from __future__ import annotations
 
 import sys
