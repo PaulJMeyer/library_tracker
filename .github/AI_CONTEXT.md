@@ -20,6 +20,8 @@ READO is the source of truth for reading state. The daily `sync` command caches 
 - `progress.py` — progress output to stderr
 - `bot_replies.py` — Telegram answers to bot commands (`status --telegram`, `loan-stats --telegram`)
 - `cloudflare-worker/` — JavaScript Worker: punctual daily start via `workflow_dispatch` and Telegram webhook for commands; forwards only command names, never personal data
+- `demo/` — offline demo (`library-tracker demo`): fictional sample data, `DemoLibraryClient` renders OPAC-like HTML; keep `demo/sample_data.py` free of real personal data
+- code style: `ruff check` and `ruff format` (line length 100) run in CI
 - database access in services: `with open_database() as connection:`
 
 ## Current READO workflow
@@ -56,7 +58,7 @@ Only active wishlist books get metadata.
 ## Daily pipeline (`services/sync.py`)
 
 ```text
-READO lists (one step per list)
+READO lists from the public profile (READO_PROFILE; fixed READO_*_URL links as fallback), one step per list
 → metadata for new wishlist books
 → incremental catalog search
 → read Merkliste

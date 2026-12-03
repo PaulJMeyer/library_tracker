@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from library_tracker.clients.reado import read_list
@@ -13,12 +14,16 @@ def sync_lists(
     *,
     headless: bool = False,
     list_types: tuple[ReadoListType, ...] = READO_LIST_TYPES,
+    urls: Mapping[ReadoListType, str] | None = None,
 ) -> tuple[
     dict[ReadoListType, list[ReadoListEntry]],
     dict[ReadoListType, ReadoListSyncResult],
 ]:
     entries_by_list = {
-        list_type: read_list(get_reado_list_url(list_type), headless=headless)
+        list_type: read_list(
+            urls[list_type] if urls and list_type in urls else get_reado_list_url(list_type),
+            headless=headless,
+        )
         for list_type in list_types
     }
     checked_at = datetime.now(UTC).isoformat(timespec="seconds")

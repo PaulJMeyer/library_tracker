@@ -66,6 +66,10 @@ jobs:
         env:
           LIBRARY_USERNAME: ${{ secrets.LIBRARY_USERNAME }}
           LIBRARY_PASSWORD: ${{ secrets.LIBRARY_PASSWORD }}
+          # READO user names: the list links are read from the public profiles.
+          READO_PROFILE: ${{ secrets.READO_PROFILE }}
+          READO_SECOND_PROFILE: ${{ secrets.READO_SECOND_PROFILE }}
+          # Fallback list links (used without a profile or when it cannot be read).
           READO_WISHLIST_URL: ${{ secrets.READO_WISHLIST_URL }}
           # Optional second READO account: its wishlist gets its own Telegram section.
           READO_SECOND_WISHLIST_URL: ${{ secrets.READO_SECOND_WISHLIST_URL }}

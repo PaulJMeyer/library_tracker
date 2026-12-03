@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 
 from library_tracker.bot_replies import DEFAULT_TOP, MAX_TOP, format_status_reply, format_top_reply
 from library_tracker.clients.dnb import DnbError
@@ -14,7 +15,6 @@ from library_tracker.clients.reado import ReadoError
 from library_tracker.clients.telegram import TelegramClient, TelegramError
 from library_tracker.config import (
     ConfigurationError,
-    configured_reado_list_types,
     get_telegram_settings,
     second_wishlist_heading,
 )
@@ -55,6 +55,7 @@ from library_tracker.services.metadata import (
     resolve_openlibrary,
     sync_openlibrary_editions,
 )
+from library_tracker.services.reado_lists import plan_reado_lists
 from library_tracker.services.reado_sync import sync_lists
 from library_tracker.services.sync import run_sync
 
@@ -77,6 +78,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--telegram",
         action="store_true",
         help="Send the statistics via Telegram (bot command /status).",
+    )
+    demo = commands.add_parser(
+        "demo",
+        help="Try the daily pipeline offline with fictional sample data (no accounts needed).",
+    )
+    demo.add_argument(
+        "--db",
+        type=Path,
+        default=None,
+        help="Keep the demo database at this path (default: a temporary file).",
     )
 
     history = commands.add_parser("history", help="Show stored history for one copy.")
@@ -195,10 +206,15 @@ def _run_loan_stats(*, top: int | None, min_days: int, telegram: bool = False) -
 
 
 def _run_reado(*, headless: bool, wishlist_only: bool) -> int:
-    list_types: tuple[ReadoListType, ...] = (
-        ("wishlist",) if wishlist_only else configured_reado_list_types()
-    )
-    entries, results = sync_lists(headless=headless, list_types=list_types)
+    plan = plan_reado_lists()
+    for note in plan.notes + plan.warnings:
+        print(note)
+    if wishlist_only:
+        plan.urls = {key: url for key, url in plan.urls.items() if key == "wishlist"}
+    list_types: tuple[ReadoListType, ...] = tuple(list_type for list_type, _ in plan.ordered())
+    if "wishlist" not in list_types:
+        return 1
+    entries, results = sync_lists(headless=headless, list_types=list_types, urls=plan.urls)
     total_new = {entry["isbn13"] for result in results.values() for entry in result["new_entries"]}
 
     for list_type in list_types:
@@ -319,6 +335,15 @@ def _send_overview_if_changed(client: TelegramClient, message: str, *, always: b
 
 def _timestamp() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _run_demo(database: Path | None) -> int:
+    from library_tracker.demo.runner import run_demo, telegram_preview
+
+    report, message = run_demo(database)
+    print("\nSo sähe die Telegram-Nachricht aus:\n")
+    print(telegram_preview(message))
+    return 1 if report.warnings else 0
 
 
 def _run_status(*, telegram: bool = False) -> int:
@@ -450,6 +475,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_telegram_test()
         if args.command == "status":
             return _run_status(telegram=bool(args.telegram))
+        if args.command == "demo":
+            return _run_demo(args.db)
         if args.command == "history":
             return _run_history(str(args.media_number))
         if args.command == "loan-stats":

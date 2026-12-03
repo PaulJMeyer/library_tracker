@@ -48,6 +48,9 @@ class Loan(TypedDict):
 class MemorizeEntry(TypedDict):
     uuid: str
     availability_link: str
+    # Name of the entry's checkbox ("selectedMemListentries[3]"): a delete request
+    # names the entry by this field, so it must match the entry's row on the page.
+    field: NotRequired[str]
 
 
 class MemorizePage(TypedDict):

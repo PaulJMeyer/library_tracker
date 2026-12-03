@@ -29,6 +29,11 @@ library_tracker/
 │   ├── parsers/
 │   │   ├── __init__.py
 │   │   └── library.py
+│   ├── demo/
+│   │   ├── __init__.py
+│   │   ├── opac.py
+│   │   ├── runner.py
+│   │   └── sample_data.py
 │   ├── repositories/
 │   │   ├── __init__.py
 │   │   ├── availability.py
@@ -42,6 +47,7 @@ library_tracker/
 │   └── services/
 │       ├── __init__.py
 │       ├── library_scrape.py
+│       ├── reado_lists.py
 │       ├── reado_sync.py
 │       ├── metadata.py
 │       ├── library_matching.py
@@ -54,6 +60,7 @@ library_tracker/
 │   ├── test_bot_replies.py
 │   ├── test_cli.py
 │   ├── test_database.py
+│   ├── test_demo.py
 │   ├── test_dnb.py
 │   ├── test_entrypoint.py
 │   ├── test_googlebooks.py
@@ -68,6 +75,7 @@ library_tracker/
 │   ├── test_openlibrary.py
 │   ├── test_output.py
 │   ├── test_reado.py
+│   ├── test_reado_lists.py
 │   ├── test_repositories.py
 │   ├── test_services.py
 │   └── test_status.py
@@ -82,6 +90,7 @@ library_tracker/
 │   ├── package.json
 │   └── test/
 │       └── worker.test.js
+├── .git-blame-ignore-revs
 ├── docs/
 │   └── private-runner/
 │       ├── README.md
@@ -111,6 +120,8 @@ clients/     repositories/
 parsers/        SQLite
 
 shared: config.py, isbn.py, models.py, database.py, output.py, bot_replies.py, progress.py, titles.py
+
+demo/ uses services/ with an offline library client instead of clients/library.py
 ```
 
 The important rule is that the CLI routes commands but does not contain the business workflows. External HTTP details live in clients; SQL lives in repositories; multi-step operations live in services.
@@ -180,6 +191,7 @@ Typed contracts shared between layers. Important groups:
 Owns SQLite infrastructure only:
 
 - connection creation (`get_connection()`, path `data/library_tracker.db` unless given)
+- `use_database(path)`: context manager that points `open_database()` at another file (used by the demo mode)
 - `open_database()`: context manager used by services and the CLI; opens, initializes and closes the database
 - foreign-key activation
 - complete schema initialization
@@ -215,6 +227,7 @@ Playwright integration for public READO lists:
 - extracts ISBN-bearing book links
 - deduplicates entries
 - tells an empty list (page loaded, no redirect, READO says "keine Bücher"/"0 Bücher"/"Liste ist leer") from a list that failed to load (`ReadoError`)
+- `parse_profile_lists()` / `read_profile_lists()`: list URLs from a public profile page (section headings "Wishlist", "Stack", "Reading", "Read", "Abandoned"; "Favorites" is ignored)
 
 ### `clients/openlibrary.py`
 
@@ -342,6 +355,10 @@ Orchestrates the legacy library-wishlist workflow:
 5. sort visible items (fully loaned titles are hidden, not removed)
 6. load current loans
 
+### `services/reado_lists.py`
+
+`plan_reado_lists()` decides which READO lists a run reads and from which URL. With `READO_PROFILE` the URLs come from the public profile, so a list whose ID changed is found again and a list the profile no longer shows is skipped (log note, no warning, memberships unchanged). `READO_SECOND_PROFILE` provides the second wishlist. The `READO_*_URL` variables are the fallback without a profile or when the profile cannot be read (then with a warning). A missing wishlist is a warning.
+
 ### `services/reado_sync.py`
 
 Reads all requested READO lists **before** modifying SQLite, preventing a transient list-loading failure from being mistaken for an empty list. Then it synchronizes memberships in one local database session.
@@ -364,7 +381,7 @@ Orchestrates cached external metadata work:
 
 ### `services/merkliste_cleanup.py`
 
-Removes e-book-only entries (online branch) from the Merkliste, and books that are on a finished READO list (TBR, reading, completed, abandoned) and not on the wishlist from the Merkliste. It removes every edition: Merkliste entries matching a stored catalog title or copy number of any found edition, otherwise it uses one catalog search per book (30 per run). Each book is checked once (`merkliste_removals`); failed removals are retried, and a book that returns to a wishlist is put on the Merkliste again and can be removed again later. Entries that belong to a book still on a wishlist are never removed.
+Removes e-book-only entries (online branch) from the Merkliste, and books that are on a finished READO list (TBR, reading, completed, abandoned) and not on the wishlist from the Merkliste. It removes every edition: Merkliste entries matching a stored catalog title or copy number of any found edition, otherwise it uses one catalog search per book (30 per run). Each book is checked once (`merkliste_removals`); failed removals are retried, and a book that returns to a wishlist is put on the Merkliste again and can be removed again later. Entries that belong to a book still on a wishlist are never removed. `LibraryClient.remove_entries()` deletes each entry from a freshly loaded Merkliste page that still shows it (named by its own checkbox field on that page) and then reads the Merkliste again, each delete and the final check in a new OPAC session (paging in an older session can stop after the first page); it returns True only when the entries are gone, because the OPAC also answers ignored deletes with HTTP 200. If other entries disappeared as well, it raises an error, so the run reports a failed removal.
 
 ### `services/loan_statistics.py`
 
@@ -372,7 +389,17 @@ Computes the loan quota per Merkliste title from the daily copy statuses (`loan-
 
 ### `services/sync.py`
 
-Runs the full pipeline step by step (READO lists one by one, metadata, catalog search, Merkliste read/clean up/add, re-read in a fresh library session after changes, assignment of titles to the second wishlist). A failing step is recorded as a warning and the remaining steps still run. A READO list that is now empty but had books before adds one warning. The CLI then formats the Telegram overview and sends it if it changed (or if there are warnings), and logs the run in `sync_runs`.
+Runs the full pipeline step by step (READO lists one by one, metadata, catalog search, Merkliste read/clean up/add, re-read in a fresh library session after changes, assignment of titles to the second wishlist). A failing step is recorded as a warning and the remaining steps still run. A READO list that is now empty but had books before adds one warning. `run_library_steps()` holds the steps that need a logged-in library (catalog search to Merkliste re-read), so the demo mode can run them against its offline catalog. The CLI then formats the Telegram overview and sends it if it changed (or if there are warnings), and logs the run in `sync_runs`.
+
+## Demo mode
+
+### `demo/`
+
+`library-tracker demo` tries the pipeline without accounts or network:
+
+- `sample_data.py`: fictional READO books, catalog records and one loan; each book shows one rule (two editions shown once, free branch copy, reference-only copy, DNB edition, single volume for review, e-book, finished book, not in the catalog)
+- `opac.py`: `DemoLibraryClient`, a `LibraryClient` subclass that renders small OPAC-like HTML pages, so the real parsers and services run unchanged (same guard against non-Merkliste catalog actions)
+- `runner.py`: seeds the READO and metadata tables in a temporary database (`use_database()`), runs `run_library_steps()` and returns the report and the Telegram message
 
 ## SQLite data model
 
@@ -421,12 +448,13 @@ The refactored suite is smaller and more focused. It covers:
 - service orchestration
 - CLI routing and entry point
 - console/Markdown output
+- demo mode (offline end-to-end run of the library steps)
 
 SQLite tests use temporary databases. External requests are mocked; pytest does not make live API/catalog calls.
 
 ## Automation
 
-`ci.yml` runs type checking and tests on pushes/PRs to `master`.
+`ci.yml` runs `ruff check`, `ruff format --check`, type checking and tests on pushes/PRs to `master`. `.git-blame-ignore-revs` lists commits that only reformat code.
 
 Scheduled, authenticated runs live in a separate private repository. `docs/private-runner/daily.yml` is the workflow template: it installs the package from this repository, restores and uploads the SQLite artifact privately and keeps `results.md` out of Git.
 
