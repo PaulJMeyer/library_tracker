@@ -169,3 +169,21 @@ def test_last_books_are_stored_with_the_fingerprint(connection: sqlite3.Connecti
     assert get_last_books(connection, "42") == set()
     save_fingerprint(connection, "42", "c", ["ausleihbar|x|", "bestellbar|y|1"])
     assert get_last_books(connection, "42") == {"ausleihbar|x|", "bestellbar|y|1"}
+
+
+def test_rare_marker_alone_does_not_resend(tmp_path: Path) -> None:
+    items = [_item("Zeitmaschine")]
+    with patch("library_tracker.cli.get_rare_chance_books", return_value=set()):
+        assert _run(tmp_path, _report(items=items)).send_message.call_count == 1
+    with patch("library_tracker.cli.get_rare_chance_books", return_value={"zeitmaschine|"}):
+        assert _run(tmp_path, _report(items=items)).send_message.call_count == 0
+        changed = _run(tmp_path, _report(items=items, added=["Neu"]))
+    message = str(changed.send_message.call_args.args[0])
+    assert "• ⭐ Zeitmaschine" in message
+    assert "seltene Chance" in message
+
+
+def test_failing_rare_chance_only_drops_the_marker(tmp_path: Path) -> None:
+    with patch("library_tracker.cli.get_rare_chance_books", side_effect=RuntimeError("db")):
+        client = _run(tmp_path, _report(items=[_item("Zeitmaschine")]))
+    assert "• Zeitmaschine" in str(client.send_message.call_args.args[0])

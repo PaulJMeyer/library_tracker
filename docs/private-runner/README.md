@@ -56,8 +56,10 @@ uploaded anyway, so the catalog search progress is kept.
 
 The daily run sends one message with two sections:
 
-- **Ausleihbar in der Zentralbibliothek**: a copy is available in the central library (with its shelf location and page count)
-- **Bestellbar aus anderen Zweigstellen**: no copy is free in the central library, but one is in another branch (with branch names and page count; the prison library, reference-only copies and e-books do not count)
+- **Ausleihbar in der Zentralbibliothek**: a copy is available in the central library (title and page count, shortest first)
+- **Bestellbar aus anderen Zweigstellen**: no copy is free in the central library, but one is in another branch (the prison library, reference-only copies and e-books do not count)
+
+🆕 marks books that were not in that section of the last message, ⭐ "seltene Chance" marks books that were usually unavailable (no free copy on 75 % of the days, only after 4 weeks of data). To change the thresholds, add `RARE_CHANCE_MIN_DAYS` and `RARE_CHANCE_MIN_QUOTA` to the `env` of the sync step in `daily.yml`; without them the defaults apply.
 
 Each book is listed once, even if several editions are on the Merkliste. If `READO_SECOND_WISHLIST_URL` is set, the titles of the second wishlist follow in their own section.
 

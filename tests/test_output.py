@@ -646,3 +646,30 @@ def test_format_telegram_message_marks_books_new_since_last_overview() -> None:
     assert "• 🆕 Frisches Buch" in message
     unmarked = format_telegram_message(today, today=datetime.date(2026, 12, 3))
     assert "🆕" not in unmarked
+
+
+def test_format_telegram_message_marks_rare_chances_with_legend() -> None:
+    import datetime
+
+    from library_tracker.output import format_telegram_message
+
+    central = make_copy(
+        "ausleihbar", None, status="ausleihbar", branch="10-Zentralbibliothek / 1.OG Romane"
+    )
+    items = [
+        make_item("¬Die¬ Zeitmaschine : Roman", "ausleihbar", [central]),
+        make_item("Alltagsbuch", "ausleihbar", [central]),
+    ]
+
+    message = format_telegram_message(
+        items,
+        today=datetime.date(2026, 12, 31),
+        previous_books={"ausleihbar|alltagsbuch|"},
+        rare_books={"zeitmaschine|"},
+    )
+
+    assert "• 🆕 ⭐ Die Zeitmaschine" in message
+    assert "• Alltagsbuch" in message
+    assert "⭐ seltene Chance" in message
+    plain = format_telegram_message(items, today=datetime.date(2026, 12, 31))
+    assert "⭐" not in plain

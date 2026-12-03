@@ -45,7 +45,7 @@ from library_tracker.services.library_matching import (
     search_catalog,
 )
 from library_tracker.services.library_scrape import scrape_library
-from library_tracker.services.loan_statistics import get_loan_statistics
+from library_tracker.services.loan_statistics import get_loan_statistics, get_rare_chance_books
 from library_tracker.services.merkliste_cleanup import (
     remove_ebooks_from_merkliste,
     remove_finished_from_merkliste,
@@ -395,6 +395,7 @@ def _run_sync(*, telegram: bool, always: bool = False) -> int:
             print("Telegram warning sent.")
         else:
             scrape = report.scrape
+            rare_books = _rare_chance_books()
 
             def render(previous_books: set[str] | None) -> str:
                 return format_telegram_message(
@@ -408,6 +409,7 @@ def _run_sync(*, telegram: bool, always: bool = False) -> int:
                     own_wishlist_titles=report.own_wishlist_titles,
                     second_wishlist_heading=second_wishlist_heading(),
                     previous_books=previous_books,
+                    rare_books=rare_books,
                 )
 
             if _send_overview_if_changed(
@@ -420,6 +422,15 @@ def _run_sync(*, telegram: bool, always: bool = False) -> int:
             else:
                 print("Overview unchanged since the last Telegram message, nothing sent.")
     return 1 if report.warnings else 0
+
+
+def _rare_chance_books() -> set[str]:
+    """Books for the "seltene Chance" marker; a failure only drops the marker."""
+    try:
+        return get_rare_chance_books()
+    except Exception as error:  # noqa: BLE001 - the overview matters more than the marker
+        print(f"Seltene Chance konnte nicht berechnet werden: {error}")
+        return set()
 
 
 def _run_openlibrary_editions(*, refresh: bool = False) -> int:

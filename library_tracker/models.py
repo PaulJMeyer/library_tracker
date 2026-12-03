@@ -89,6 +89,7 @@ class LoanStatistic(TypedDict):
     loan_quota: float
     # Share of observed days on which no copy could be borrowed or ordered.
     unavailable_quota: float
+    first_day: str
     last_day: str
     available_on_last_day: bool
 

@@ -5,10 +5,11 @@ from unittest.mock import patch
 import pytest
 
 from library_tracker.cli import main
+from library_tracker.config import ConfigurationError, rare_chance_settings
 from library_tracker.models import Copy, DailyCopyStatus, Item, LoanStatistic
 from library_tracker.output import format_loan_statistics
 from library_tracker.repositories.availability import get_daily_copy_statuses, persist_items
-from library_tracker.services.loan_statistics import compute_loan_statistics
+from library_tracker.services.loan_statistics import compute_loan_statistics, rare_chance_books
 
 CENTRAL = "10-Zentralbibliothek"
 
@@ -66,6 +67,7 @@ def test_loan_quota_counts_copy_days_and_days_without_free_copy() -> None:
         "days": 3,
         "loan_quota": pytest.approx(4 / 6),
         "unavailable_quota": pytest.approx(1 / 3),
+        "first_day": "2026-12-01",
         "last_day": "2026-12-03",
         "available_on_last_day": True,
     }
@@ -115,6 +117,7 @@ def test_format_loan_statistics() -> None:
             "days": 10,
             "loan_quota": 0.75,
             "unavailable_quota": 0.5,
+            "first_day": "2026-11-20",
             "last_day": "2026-12-02",
             "available_on_last_day": True,
         },
@@ -124,6 +127,7 @@ def test_format_loan_statistics() -> None:
             "days": 3,
             "loan_quota": 0.0,
             "unavailable_quota": 0.0,
+            "first_day": "2026-11-20",
             "last_day": "2026-12-02",
             "available_on_last_day": True,
         },
@@ -143,3 +147,61 @@ def test_loan_stats_command() -> None:
     with patch("library_tracker.cli.get_loan_statistics", return_value=[]) as statistics:
         assert main(["loan-stats", "--top", "5", "--min-days", "7"]) == 0
     statistics.assert_called_once_with(min_days=7)
+
+
+def _days(title: str, number: str, statuses: str, *, start: datetime.date) -> list[DailyCopyStatus]:
+    """One row per character: 'e' = entliehen, 'a' = ausleihbar, from `start` on."""
+    names = {"e": "entliehen", "a": "ausleihbar"}
+    return [
+        row(title, number, (start + datetime.timedelta(days=offset)).isoformat(), names[char])
+        for offset, char in enumerate(statuses)
+    ]
+
+
+TODAY = datetime.date(2026, 12, 31)
+FOUR_WEEKS_AGO = TODAY - datetime.timedelta(days=28)
+
+
+def test_rare_chance_needs_four_weeks_of_data() -> None:
+    old = _days("Lange beobachtet", "1", "e" * 28, start=FOUR_WEEKS_AGO)
+    young = _days("Erst kurz da", "2", "e" * 27, start=FOUR_WEEKS_AGO + datetime.timedelta(days=1))
+
+    rare = rare_chance_books(old + young, TODAY, min_days=28, min_unavailable_quota=0.75)
+
+    assert rare == {"lange beobachtet|"}
+    assert rare_chance_books(old + young, TODAY, min_days=27, min_unavailable_quota=0.75) == {
+        "lange beobachtet|",
+        "erst kurz da|",
+    }
+
+
+def test_rare_chance_needs_mostly_unavailable_days_and_ignores_today() -> None:
+    rows = (
+        _days("Meist weg", "1", "a" + "e" * 27, start=FOUR_WEEKS_AGO)
+        + _days("Oft da", "2", "aeae" * 7, start=FOUR_WEEKS_AGO)
+        # Today's free copy does not lower the quota.
+        + [row("Meist weg", "1", TODAY.isoformat(), "ausleihbar")] * 50
+    )
+
+    assert rare_chance_books(rows, TODAY, min_days=28, min_unavailable_quota=0.75) == {"meist weg|"}
+
+
+def test_rare_chance_counts_all_editions_of_a_book_together() -> None:
+    rows = _days("¬Die¬ Zeitmaschine", "1", "e" * 28, start=FOUR_WEEKS_AGO) + _days(
+        "Zeitmaschine : Roman", "2", "a" * 28, start=FOUR_WEEKS_AGO
+    )
+
+    # The other edition was always free, so the book is not rare.
+    assert rare_chance_books(rows, TODAY, min_days=28, min_unavailable_quota=0.75) == set()
+
+
+def test_rare_chance_settings_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert rare_chance_settings() == (28, 0.75)
+    monkeypatch.setenv("RARE_CHANCE_MIN_DAYS", "14")
+    monkeypatch.setenv("RARE_CHANCE_MIN_QUOTA", "80")
+    assert rare_chance_settings() == (14, 0.8)
+    monkeypatch.setenv("RARE_CHANCE_MIN_QUOTA", "0,9")
+    assert rare_chance_settings() == (14, 0.9)
+    monkeypatch.setenv("RARE_CHANCE_MIN_DAYS", "vier")
+    with pytest.raises(ConfigurationError):
+        rare_chance_settings()

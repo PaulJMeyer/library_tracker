@@ -104,3 +104,31 @@ TELEGRAM_CHAT_ID_ENV_VAR = "TELEGRAM_CHAT_ID"
 
 def get_telegram_settings() -> tuple[str, str]:
     return require_env(TELEGRAM_TOKEN_ENV_VAR), require_env(TELEGRAM_CHAT_ID_ENV_VAR)
+
+
+# "Seltene Chance" marker in the Telegram overview: a book is marked when on at
+# least RARE_CHANCE_MIN_QUOTA of the observed days no copy was free, and only once
+# it has been observed for RARE_CHANCE_MIN_DAYS days (default 28 = 4 weeks).
+RARE_CHANCE_MIN_DAYS_ENV_VAR = "RARE_CHANCE_MIN_DAYS"
+RARE_CHANCE_MIN_QUOTA_ENV_VAR = "RARE_CHANCE_MIN_QUOTA"
+RARE_CHANCE_DEFAULT_MIN_DAYS = 28
+RARE_CHANCE_DEFAULT_MIN_QUOTA = 0.75
+
+
+def rare_chance_settings() -> tuple[int, float]:
+    """(minimum days of data, minimum share of days without a free copy).
+
+    The quota may be given as 0.75 or as 75 (percent)."""
+    days_text = os.getenv(RARE_CHANCE_MIN_DAYS_ENV_VAR, "").strip()
+    quota_text = os.getenv(RARE_CHANCE_MIN_QUOTA_ENV_VAR, "").strip().rstrip("%")
+    try:
+        days = int(days_text) if days_text else RARE_CHANCE_DEFAULT_MIN_DAYS
+        quota = float(quota_text.replace(",", ".")) if quota_text else RARE_CHANCE_DEFAULT_MIN_QUOTA
+    except ValueError as error:
+        raise ConfigurationError(
+            f"{RARE_CHANCE_MIN_DAYS_ENV_VAR} must be a whole number of days and "
+            f"{RARE_CHANCE_MIN_QUOTA_ENV_VAR} a share such as 0.75."
+        ) from error
+    if quota > 1:
+        quota /= 100
+    return max(days, 0), quota

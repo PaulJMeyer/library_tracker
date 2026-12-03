@@ -16,7 +16,12 @@ from library_tracker.models import (
     MatchReportRow,
     ScrapeResult,
 )
-from library_tracker.titles import merkliste_title_key, strip_sort_markers
+from library_tracker.titles import (
+    book_key,
+    book_key_text,
+    merkliste_title_key,
+    strip_sort_markers,
+)
 
 STATUS_LABELS = {
     "ausleihbar": "Ausleihbar",
@@ -28,13 +33,6 @@ STATUS_LABELS = {
 RESULTS_PATH = Path("results.md")
 SUMMARY_STATUSES = ("ausleihbar", "bestellbar")
 STATUS_RANK = {status: rank for rank, status in enumerate(STATUS_LABELS)}
-NUMBER_PATTERN = re.compile(r"\d+")
-
-
-def _book_key(title: str) -> tuple[str, tuple[str, ...]]:
-    """Same title (without subtitle and leading article) and same numbers (e.g.
-    'Band 2') means the same book."""
-    return merkliste_title_key(title), tuple(NUMBER_PATTERN.findall(strip_sort_markers(title)))
 
 
 def merge_duplicate_items(items: list[Item]) -> list[Item]:
@@ -46,7 +44,7 @@ def merge_duplicate_items(items: list[Item]) -> list[Item]:
     """
     groups: dict[tuple[str, tuple[str, ...]], list[Item]] = {}
     for item in items:
-        groups.setdefault(_book_key(item["title"]), []).append(item)
+        groups.setdefault(book_key(item["title"]), []).append(item)
 
     merged: list[Item] = []
     for group in groups.values():
@@ -163,6 +161,8 @@ TELEGRAM_HEADINGS = {
     "bestellbar": "Bestellbar aus anderen Zweigstellen",
 }
 NEW_MARKER = "🆕"
+RARE_MARKER = "⭐"
+RARE_LEGEND = f"<i>{RARE_MARKER} seltene Chance: sonst meist nicht verfügbar</i>"
 SUBTITLE_PATTERN = re.compile(r"\s*:.*$")
 
 
@@ -175,8 +175,7 @@ def overview_book_key(item: Item) -> str:
 
     The status is part of the key, so a book moving from Bestellbar to Ausleihbar
     counts as new in the overview."""
-    title_key, numbers = _book_key(item["title"])
-    return f"{item['overall_status']}|{title_key}|{' '.join(numbers)}"
+    return f"{item['overall_status']}|{book_key_text(item['title'])}"
 
 
 def overview_book_keys(items: list[Item]) -> list[str]:
@@ -196,9 +195,9 @@ def short_title(title: str) -> str:
     return SUBTITLE_PATTERN.sub("", stripped) or stripped
 
 
-def format_telegram_item(item: Item, *, new: bool = False) -> str:
+def format_telegram_item(item: Item, *, new: bool = False, rare: bool = False) -> str:
     title = html.escape(short_title(item["title"]))
-    marker = f"{NEW_MARKER} " if new else ""
+    marker = (f"{NEW_MARKER} " if new else "") + (f"{RARE_MARKER} " if rare else "")
     pages = f" · {item['pages']} S." if item.get("pages") else ""
     return f"• {marker}{title}{pages}"
 
@@ -209,7 +208,11 @@ def _page_sort_key(item: Item) -> tuple[int, int]:
     return (0, pages) if pages else (1, 0)
 
 
-def _format_status_sections(items: list[Item], previous_books: set[str] | None = None) -> list[str]:
+def _format_status_sections(
+    items: list[Item],
+    previous_books: set[str] | None = None,
+    rare_books: set[str] | None = None,
+) -> list[str]:
     lines: list[str] = []
     for status in SUMMARY_STATUSES:
         matching = sorted(
@@ -220,6 +223,7 @@ def _format_status_sections(items: list[Item], previous_books: set[str] | None =
             format_telegram_item(
                 item,
                 new=previous_books is not None and overview_book_key(item) not in previous_books,
+                rare=rare_books is not None and book_key_text(item["title"]) in rare_books,
             )
             for item in matching
         )
@@ -290,6 +294,7 @@ def format_telegram_message(
     own_wishlist_titles: list[str] | None = None,
     second_wishlist_heading: str = "Von der zweiten Wunschliste:",
     previous_books: set[str] | None = None,
+    rare_books: set[str] | None = None,
 ) -> str:
     """Telegram overview of available Merkliste titles.
 
@@ -298,7 +303,9 @@ def format_telegram_message(
     They stay in the main section too when they are in `own_wishlist_titles`.
     Loans due in the next days (`loans`) are listed first as a reminder.
     Books whose `overview_book_key` is not in `previous_books` (the books of the
-    last sent overview) are marked as new; without `previous_books` nothing is."""
+    last sent overview) are marked as new; without `previous_books` nothing is.
+    Books whose `book_key_text` is in `rare_books` (usually unavailable, see
+    `services.loan_statistics.rare_chance_books`) get the "seltene Chance" marker."""
     today = today or datetime.date.today()
     lines = [f"<b>📚 Merkliste – {today.strftime('%d.%m.%Y')}</b>"]
     lines.extend(format_loan_reminders(loans or [], today))
@@ -316,10 +323,12 @@ def format_telegram_message(
             or merkliste_title_key(item["title"]) not in second
         ]
         second_items = [item for item in items if merkliste_title_key(item["title"]) in second]
-    lines.extend(_format_status_sections(own_items, previous_books))
+    lines.extend(_format_status_sections(own_items, previous_books, rare_books))
     if second_wishlist_titles is not None:
         lines.extend(["", f"<b>{html.escape(second_wishlist_heading)}</b>"])
-        lines.extend(_format_status_sections(second_items, previous_books))
+        lines.extend(_format_status_sections(second_items, previous_books, rare_books))
+    if any(line.startswith("• ") and f"{RARE_MARKER} " in line for line in lines):
+        lines.extend(["", RARE_LEGEND])
     for heading, titles in (
         ("Neu auf der Merkliste", added_titles),
         ("Von der Merkliste entfernt", removed_titles),

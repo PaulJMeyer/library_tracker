@@ -62,14 +62,13 @@ Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `comman
 - [ ] short weekly summary
 - [x] mark titles that are new in the overview since the last sent message (🆕; also when a book moves from Bestellbar to Ausleihbar; the marker alone does not trigger a resend)
 - [x] easier to read: one short line per book (no shelf or branch, subtitle dropped), sorted by page count, shortest first
-- [ ] "seltene Chance" ⭐: mark titles that are usually loaned but available today
-  (loan quota per title from the daily availability snapshots)
+- [x] "seltene Chance" ⭐: mark titles that are usually unavailable but available today (no free copy on at least 75 % of the observed days, all editions counted together); only for books with at least 4 weeks of data (`RARE_CHANCE_MIN_DAYS`, `RARE_CHANCE_MIN_QUOTA`); the marker alone does not trigger a resend
 - [x] show the same work only once in the Telegram message when several editions are on the Merkliste (also in "Neu auf der Merkliste")
 - [x] loan reminders: loans due in the next 3 days (and overdue ones) at the top of the Telegram message ("Bald zurückgeben"); while something is due the message is sent every day
 
 ### P1 — Availability statistics
 
-- [x] loan quota per title from the daily availability snapshots (`loan-stats`; also the basis for "seltene Chance")
+- [x] loan quota per title from the daily availability snapshots (`loan-stats`; also the basis for "seltene Chance" ⭐)
 - [x] Telegram command for the X most loaned books (e.g. `/top 10`), sorted by loan quota, highest first
 
 ### P1 — Second READO account
