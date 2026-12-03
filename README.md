@@ -4,13 +4,57 @@
 
 Once a day it reads the READO wishlist, finds German print editions of every wished-for book, searches them in the Bremen catalog, keeps the library *Merkliste* in sync (adds found books, removes books that were read or abandoned) and sends a short Telegram overview of what can be borrowed in the central library or ordered from another branch, plus a reminder for loans due in the next 3 days.
 
-```text
-READO lists ──► metadata (Open Library, Google Books, DNB) ──► German ISBN candidates
-                                                                   │
-Telegram ◄── availability overview ◄── library Merkliste ◄── Bremen catalog search
+```mermaid
+flowchart LR
+    R["READO lists"] -->|"1 new wishlist books"| DB[("SQLite")]
+    M["Open Library<br/>Google Books<br/>DNB"] -->|"2–3 ISBNs of other editions"| DB
+    DB -->|"4 ISBN candidates"| C["Bremen catalog search"]
+    C -->|"5 add found editions"| ML["Library Merkliste"]
+    DB -->|"6 remove finished books"| ML
+    ML -->|"availability snapshots"| DB
+    ML -->|"7 overview, only on changes"| T["Telegram"]
 ```
 
 The project started as an authenticated scraper for the library's personal wish list and grew step by step into this pipeline. Personal data never touches the public repository: the daily run happens in a separate private repository (see [Automation](#automation)).
+
+## Try it: demo mode
+
+No accounts needed. The demo runs the catalog search, the Merkliste cleanup and additions and the Telegram overview against an offline stand-in for the library catalog with fictional books, in a temporary database:
+
+```bash
+python -m pip install -e .
+python -m library_tracker demo
+```
+
+```text
+READO-Listen und Ausgaben (Beispieldaten):
+  Wunschliste   Die Kartografin der Nebelinseln – zwei Ausgaben im Katalog, die zweite kommt dazu, ...
+  Wunschliste   Kaffee mit Ada – in der Zentrale entliehen, in einer Zweigstelle frei → bestellbar
+  ...
+So sähe die Telegram-Nachricht aus:
+
+📚 Merkliste – 02.12.2026
+
+Ausleihbar in der Zentralbibliothek (2)
+• Die Kartografin der Nebelinseln, 412 S. (2.OG Romane)
+• Sterne über der Weser, 290 S. (2.OG Romane)
+
+Bestellbar aus anderen Zweigstellen (1)
+• Kaffee mit Ada, 236 S. (Vegesack)
+
+Neu auf der Merkliste (2)
+• Sterne über der Weser
+• Die Kartografin der Nebelinseln
+
+Von der Merkliste entfernt (2)
+• Gärten aus Glas
+• Ein Sommer in Worpswede
+
+Bitte prüfen, nicht hinzugefügt (1)
+• Das Archiv der Wolken. Band 2
+```
+
+Each sample book shows one rule of the daily run: two editions shown once, a free branch copy ("bestellbar"), a reference-only copy that is ignored, a German edition found through the DNB, a single volume held back for review, an e-book and a finished book removed from the Merkliste, and a book the catalog does not have. The demo uses the real services and HTML parsers; only the library client (`demo/opac.py`) is replaced by an offline one, and the READO and metadata steps are seeded from `demo/sample_data.py`. `--db demo.db` keeps the database for a closer look (e.g. with `sqlite3`).
 
 ## Current capabilities
 
@@ -67,6 +111,9 @@ A real end-to-end match is already verified where the original READO ISBN was no
 ## CLI
 
 ```bash
+# Offline demo with fictional books (no accounts, no network)
+python -m library_tracker demo
+
 # Full pipeline: READO -> metadata -> catalog -> Merkliste -> overview
 python -m library_tracker sync
 python -m library_tracker sync --telegram            # only sends if the overview changed
@@ -122,33 +169,25 @@ python -m library_tracker status
 
 ## Architecture
 
-The refactor separates external systems, parsing, persistence and orchestration:
+The code separates external systems, parsing, persistence and orchestration. Dependencies only point downwards:
 
-```text
-CLI
- ↓
-services/
- ├── library_scrape
- ├── reado_sync
- ├── metadata
- ├── library_matching
- ├── merkliste_cleanup
- ├── loan_statistics
- └── sync (full pipeline)
- ↓
-clients/                    repositories/
- ├── library               ├── availability
- ├── reado                 ├── reado
- ├── openlibrary           ├── metadata
- ├── googlebooks           ├── matching
- ├── dnb                   ├── library_matches
- │                         ├── merkliste_removals
- │                         └── telegram_overviews
- └── telegram
-        ↓                         ↓
-external services               SQLite
+```mermaid
+flowchart TD
+    CLI["cli.py<br/>commands, console output"] --> S["services/<br/>sync (daily pipeline) · reado_sync · metadata · library_matching<br/>merkliste_cleanup · library_scrape · loan_statistics"]
+    S --> CL["clients/<br/>library · reado · openlibrary · googlebooks · dnb · telegram"]
+    S --> RP["repositories/<br/>all SQL"]
+    CL --> P["parsers/library.py<br/>OPAC HTML"]
+    CL --> EXT(["READO · Bremen OPAC · Open Library<br/>Google Books · DNB · Telegram"])
+    RP --> DB[("SQLite")]
+    DEMO["demo/<br/>offline catalog + sample data"] -.->|"replaces clients/library"| S
+```
 
-parsers/library.py handles Bremen-specific HTML parsing.
+Deployment keeps personal data out of this repository:
+
+```mermaid
+flowchart LR
+    PUB["Public repo<br/>code, tests, CI"] -->|"pip install from GitHub"| PRIV["Private runner repo<br/>daily GitHub Actions run,<br/>secrets, SQLite as artifact"]
+    PRIV --> TG["Telegram"]
 ```
 
 Shared ISBN normalization lives in `isbn.py`, title comparison in `titles.py`, progress output in `progress.py` and console, Markdown and Telegram formatting (including showing each book once) in `output.py`; SQLite schema/migrations and the `open_database()` context manager remain in `database.py`; `models.py` contains the typed structures passed between layers.

@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 
 from library_tracker.clients.dnb import DnbError
 from library_tracker.clients.googlebooks import GoogleBooksError
@@ -72,6 +73,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands.add_parser("telegram-test", help="Send a Telegram test message.")
     commands.add_parser("status", help="Show database statistics and the last sync run.")
+    demo = commands.add_parser(
+        "demo",
+        help="Try the daily pipeline offline with fictional sample data (no accounts needed).",
+    )
+    demo.add_argument(
+        "--db",
+        type=Path,
+        default=None,
+        help="Keep the demo database at this path (default: a temporary file).",
+    )
 
     history = commands.add_parser("history", help="Show stored history for one copy.")
     history.add_argument("media_number")
@@ -304,6 +315,15 @@ def _timestamp() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def _run_demo(database: Path | None) -> int:
+    from library_tracker.demo.runner import run_demo, telegram_preview
+
+    report, message = run_demo(database)
+    print("\nSo sähe die Telegram-Nachricht aus:\n")
+    print(telegram_preview(message))
+    return 1 if report.warnings else 0
+
+
 def _run_status() -> int:
     with open_database() as connection:
         print(format_database_status(get_database_status(connection)))
@@ -428,6 +448,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_telegram_test()
         if args.command == "status":
             return _run_status()
+        if args.command == "demo":
+            return _run_demo(args.db)
         if args.command == "history":
             return _run_history(str(args.media_number))
         if args.command == "loan-stats":

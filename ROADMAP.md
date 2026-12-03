@@ -1,6 +1,6 @@
 # Library Tracker Roadmap
 
-**Current milestone:** base version complete (November 2026), extended until 28 November 2026 by a second READO wishlist, all editions on the Merkliste, Telegram only on changes and a code cleanup.
+**Current milestone:** base version complete (November 2026), extended until 28 November 2026 by a second READO wishlist, all editions on the Merkliste, Telegram only on changes and a code cleanup; December 2026: loan statistics, `status`, ruff in CI and an offline demo mode.
 The daily run in the private runner reads READO, matches wishlist books against the Bremen catalog, keeps the library Merkliste in sync and sends a Telegram overview.
 
 ## Done
@@ -99,8 +99,8 @@ automatically (e.g. a careful title/author search with "Bitte prüfen").
 
 ### P3 — Portfolio polish
 
-- [ ] demo mode with sample data, so the pipeline can be tried without accounts
-- [ ] architecture diagram in the README
+- [x] demo mode with sample data, so the pipeline can be tried without accounts (`demo`, offline catalog with fictional books)
+- [x] architecture diagram in the README (Mermaid: daily data flow, layers, deployment)
 - [ ] versioned schema migrations if the SQLite schema keeps changing
 
 ## Long-term goal
