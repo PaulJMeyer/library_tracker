@@ -63,7 +63,7 @@ The daily run sends one message with two sections:
 
 On Sundays a second message follows, the **Wochenbericht** of the last 7 days (the first one right after the update). `WEEKLY_REPORT_WEEKDAY` in the `env` of the sync step changes the day (1 = Monday … 7 = Sunday, 0 = off).
 
-Each book is listed once, even if several editions are on the Merkliste. If `READO_SECOND_WISHLIST_URL` is set, the titles of the second wishlist follow in their own section.
+Each book is listed once, even if several editions are on the Merkliste. If a second READO account is set, the titles of its wishlist follow in their own section, and titles added, removed or to check from it carry the owner's name from `READO_SECOND_WISHLIST_NAME` ("(Name)", or "(du + Name)" when both wishlists have the book).
 
 Titles added to the Merkliste in this run are listed under **Neu auf der Merkliste**, removed ones under **Von der Merkliste entfernt**. Alternative editions that are a single volume of a multi-volume edition are not added; they appear once under **Bitte prüfen**. Fully loaned titles stay on the Merkliste and are simply not shown.
 

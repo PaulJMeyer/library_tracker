@@ -209,6 +209,25 @@ def _page_sort_key(item: Item) -> tuple[int, int]:
     return (0, pages) if pages else (1, 0)
 
 
+def origin_label(owners: frozenset[str] | None, second_owner: str | None) -> str:
+    """Whose wishlist a book comes from, e.g. ' (Alex)' or ' (du + Alex)'.
+
+    Empty for books only on the own wishlist (or of unknown origin), so nothing
+    changes without a second READO account."""
+    if not owners or "second_wishlist" not in owners:
+        return ""
+    if "wishlist" in owners:
+        return f" (du + {second_owner})" if second_owner else " (beide Wunschlisten)"
+    return f" ({second_owner})" if second_owner else " (zweite Wunschliste)"
+
+
+def _with_origin(
+    title: str, owners: dict[str, frozenset[str]] | None, second_owner: str | None
+) -> str:
+    label = origin_label((owners or {}).get(book_key_text(title)), second_owner)
+    return strip_sort_markers(title) + label
+
+
 def _format_status_sections(
     items: list[Item],
     previous_books: set[str] | None = None,
@@ -296,6 +315,8 @@ def format_telegram_message(
     second_wishlist_heading: str = "Von der zweiten Wunschliste:",
     previous_books: set[str] | None = None,
     rare_books: set[str] | None = None,
+    owners: dict[str, frozenset[str]] | None = None,
+    second_owner: str | None = None,
 ) -> str:
     """Telegram overview of available Merkliste titles.
 
@@ -306,7 +327,9 @@ def format_telegram_message(
     Books whose `overview_book_key` is not in `previous_books` (the books of the
     last sent overview) are marked as new; without `previous_books` nothing is.
     Books whose `book_key_text` is in `rare_books` (usually unavailable, see
-    `services.loan_statistics.rare_chance_books`) get the "seltene Chance" marker."""
+    `services.loan_statistics.rare_chance_books`) get the "seltene Chance" marker.
+    With `owners` (`get_wishlist_owners`), added, removed and review titles from the
+    second wishlist name their owner (`second_owner`), see `origin_label`."""
     today = today or datetime.date.today()
     lines = [f"<b>📚 Merkliste – {today.strftime('%d.%m.%Y')}</b>"]
     lines.extend(format_loan_reminders(loans or [], today))
@@ -336,7 +359,7 @@ def format_telegram_message(
         ("Bitte prüfen, nicht hinzugefügt", review_titles),
     ):
         # Several editions of one book: listed once.
-        unique = _unique([strip_sort_markers(title) for title in titles or []])
+        unique = _unique([_with_origin(title, owners, second_owner) for title in titles or []])
         if unique:
             lines.extend(["", f"<b>{heading} ({len(unique)})</b>"])
             lines.extend(f"• {html.escape(title)}" for title in unique)
@@ -468,30 +491,46 @@ def format_loan_statistics(statistics: list[LoanStatistic], *, top: int | None =
     return "\n".join(lines)
 
 
-def _short_unique_titles(titles: list[str]) -> list[str]:
-    """Short titles, each book once (several editions share one line)."""
+def _short_unique_titles(
+    titles: list[str],
+    owners: dict[str, frozenset[str]] | None = None,
+    second_owner: str | None = None,
+) -> list[str]:
+    """Short titles, each book once (several editions share one line), with the
+    owner of the second wishlist where `owners` says so."""
     seen: dict[str, str] = {}
     for title in titles:
-        seen.setdefault(book_key_text(title), short_title(title))
+        key = book_key_text(title)
+        label = origin_label((owners or {}).get(key), second_owner)
+        seen.setdefault(key, short_title(title) + label)
     return list(seen.values())
 
 
-def _weekly_section(heading: str, titles: list[str]) -> list[str]:
-    unique = _short_unique_titles(titles)
+def _weekly_section(
+    heading: str,
+    titles: list[str],
+    owners: dict[str, frozenset[str]] | None = None,
+    second_owner: str | None = None,
+) -> list[str]:
+    unique = _short_unique_titles(titles, owners, second_owner)
     if not unique:
         return []
     return [f"<i>{heading} ({len(unique)})</i>", *(f"• {html.escape(t)}" for t in unique)]
 
 
-def format_weekly_report(report: WeeklyReport) -> str:
-    """Telegram HTML message of the weekly summary; empty sections are left out."""
+def format_weekly_report(report: WeeklyReport, *, second_owner: str | None = None) -> str:
+    """Telegram HTML message of the weekly summary; empty sections are left out.
+    Titles from the second wishlist name their owner (`second_owner`)."""
+    owners = report["owners"]
     start = datetime.date.fromisoformat(report["start"])
     end = datetime.date.fromisoformat(report["end"])
     lines = [f"<b>📊 Wochenbericht {start.strftime('%d.%m.')}–{end.strftime('%d.%m.%Y')}</b>"]
 
     merkliste = [
-        *_weekly_section("Neu auf der Merkliste", report["added_titles"]),
-        *_weekly_section("Von der Merkliste entfernt", report["removed_titles"]),
+        *_weekly_section("Neu auf der Merkliste", report["added_titles"], owners, second_owner),
+        *_weekly_section(
+            "Von der Merkliste entfernt", report["removed_titles"], owners, second_owner
+        ),
     ]
     new_books = report["new_wishlist_books"]
     if new_books:
@@ -499,14 +538,19 @@ def format_weekly_report(report: WeeklyReport) -> str:
     lines += ["", "<b>Merkliste</b>", *(merkliste or ["– keine Änderungen –"])]
 
     availability = [
-        *_weekly_section("Wieder ausleihbar oder bestellbar", report["became_available"]),
-        *_weekly_section("Jetzt verliehen", report["became_unavailable"]),
+        *_weekly_section(
+            "Wieder ausleihbar oder bestellbar", report["became_available"], owners, second_owner
+        ),
+        *_weekly_section("Jetzt verliehen", report["became_unavailable"], owners, second_owner),
     ]
     lines += ["", "<b>Verfügbarkeit</b>", *(availability or ["– keine Änderungen –"])]
 
     if report["rare_chances"]:
         lines += ["", f"<b>{RARE_MARKER} Seltene Chancen der Woche</b>"]
-        lines += [f"• {html.escape(t)}" for t in _short_unique_titles(report["rare_chances"])]
+        lines += [
+            f"• {html.escape(t)}"
+            for t in _short_unique_titles(report["rare_chances"], owners, second_owner)
+        ]
 
     if report["most_loaned"]:
         lines += ["", "<b>Am häufigsten verliehen</b>"]

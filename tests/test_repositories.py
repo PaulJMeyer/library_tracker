@@ -400,3 +400,37 @@ def test_second_wishlist_counts_as_wishlist(connection: sqlite3.Connection) -> N
     # own wishlist still has it.
     sync_reado_list(connection, [entry(finished)], "second_wishlist", "t2")
     assert get_finished_books_to_check(connection) == [(second, ["Zweit"], set())]
+
+
+def test_wishlist_owners_per_catalog_title(connection: sqlite3.Connection) -> None:
+    from library_tracker.repositories.library_matches import get_wishlist_owners
+
+    with connection:
+        for isbn, title, memberships in (
+            ("9780000000001", "Nur meins", [("wishlist", 1)]),
+            ("9780000000002", "¬Das¬ Geteilte : Roman", [("wishlist", 1), ("second_wishlist", 1)]),
+            # Left the second wishlist (removed from the Merkliste): owner stays known.
+            ("9780000000003", "Gelesen", [("second_wishlist", 0), ("completed", 1)]),
+            # Back on the own wishlist only: the old second-wishlist entry no longer counts.
+            ("9780000000004", "Zurück", [("wishlist", 1), ("second_wishlist", 0)]),
+        ):
+            connection.execute(
+                "INSERT INTO reado_books VALUES (?, 'u', '2026-12-01', '2026-12-01')", (isbn,)
+            )
+            for list_type, active in memberships:
+                connection.execute(
+                    "INSERT INTO reado_list_memberships VALUES (?, ?, '2026-12-01', '2026-12-01', ?)",
+                    (isbn, list_type, active),
+                )
+            connection.execute(
+                "INSERT INTO catalog_editions (reado_isbn, isbn, source, found_at, catalog_title)"
+                " VALUES (?, ?, 'reado', '2026-12-01', ?)",
+                (isbn, isbn, title),
+            )
+
+    assert get_wishlist_owners(connection) == {
+        "nur meins|": frozenset({"wishlist"}),
+        "geteilte|": frozenset({"wishlist", "second_wishlist"}),
+        "gelesen|": frozenset({"second_wishlist"}),
+        "zurück|": frozenset({"wishlist"}),
+    }

@@ -19,6 +19,7 @@ from library_tracker.config import (
     ConfigurationError,
     get_telegram_settings,
     second_wishlist_heading,
+    second_wishlist_owner,
     weekly_report_weekday,
 )
 from library_tracker.database import open_database
@@ -34,6 +35,7 @@ from library_tracker.output import (
     print_scrape_result,
 )
 from library_tracker.repositories.availability import get_copy_history
+from library_tracker.repositories.library_matches import get_wishlist_owners
 from library_tracker.repositories.status import finish_sync_run, get_database_status, start_sync_run
 from library_tracker.repositories.telegram_overviews import (
     get_last_books,
@@ -411,6 +413,8 @@ def _run_sync(*, telegram: bool, always: bool = False) -> int:
         else:
             scrape = report.scrape
             rare_books = _rare_chance_books()
+            with open_database() as connection:
+                owners = get_wishlist_owners(connection)
 
             def render(previous_books: set[str] | None) -> str:
                 return format_telegram_message(
@@ -425,6 +429,8 @@ def _run_sync(*, telegram: bool, always: bool = False) -> int:
                     second_wishlist_heading=second_wishlist_heading(),
                     previous_books=previous_books,
                     rare_books=rare_books,
+                    owners=owners,
+                    second_owner=second_wishlist_owner(),
                 )
 
             if _send_overview_if_changed(
@@ -453,7 +459,10 @@ def _send_weekly_report_if_due(client: TelegramClient, loans: list[Loan]) -> Non
             last = get_last_report(connection, client.chat_id)
             if not weekly_report_due(last, today, weekly_report_weekday()):
                 return
-            message = format_weekly_report(build_weekly_report(connection, today, loans=loans))
+            message = format_weekly_report(
+                build_weekly_report(connection, today, loans=loans),
+                second_owner=second_wishlist_owner(),
+            )
             client.send_message(message)
             save_report_week(
                 connection,
@@ -469,7 +478,9 @@ def _send_weekly_report_if_due(client: TelegramClient, loans: list[Loan]) -> Non
 def _run_weekly_report(*, telegram: bool) -> int:
     today = _local_today()
     with open_database() as connection:
-        message = format_weekly_report(build_weekly_report(connection, today))
+        message = format_weekly_report(
+            build_weekly_report(connection, today), second_owner=second_wishlist_owner()
+        )
     if telegram:
         _telegram_client().send_message(message)
         print("Telegram weekly report sent.")

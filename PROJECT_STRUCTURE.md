@@ -142,7 +142,7 @@ Central configuration boundary:
 - loads `.env`
 - defines READO list types (including the optional `second_wishlist`) and their environment variables
 - `WISHLIST_TYPES` / `WISHLIST_TYPES_SQL`: both wishlists, shared by all queries that ask "is this book on a wishlist?"
-- provides `require_env()`, `get_reado_list_url()`, `configured_reado_list_types()`, `second_wishlist_heading()`, `get_telegram_settings()`, `rare_chance_settings()` (thresholds of the "seltene Chance" marker, defaults 28 days and 75 %) and `weekly_report_weekday()`; `LOCAL_TIMEZONE` (Europe/Berlin) decides the report day
+- provides `require_env()`, `get_reado_list_url()`, `configured_reado_list_types()`, `second_wishlist_heading()`, `second_wishlist_owner()`, `get_telegram_settings()`, `rare_chance_settings()` (thresholds of the "seltene Chance" marker, defaults 28 days and 75 %) and `weekly_report_weekday()`; `LOCAL_TIMEZONE` (Europe/Berlin) decides the report day
 - stores external base URLs
 
 ### `isbn.py`
@@ -158,6 +158,7 @@ Formatting only, no network or database access:
 - `format_telegram_message()`: one line per book (`short_title()` without subtitle, page count), sorted by page count with books without a count last; books whose `overview_book_key()` (status + title key) is missing from the last sent overview get 🆕, books in `rare_books` get ⭐ plus a legend line
 - `due_soon_loans()` / `format_loan_reminders()`: loans due within 3 days (overdue included), shown first as "Bald zurückgeben" with a daily countdown ("fällig morgen", "in 2 Tagen")
 - `format_telegram_message()`: HTML overview with the loan reminder, "Ausleihbar", "Bestellbar" (both with page counts), added/removed titles, "Bitte prüfen", warnings and the optional second-wishlist section
+- `origin_label()`: whose wishlist a book comes from (" (Name)", " (du + Name)", nothing for own books), shown for added, removed and review titles and in the weekly summary
 - `format_weekly_report()`: the weekly summary as Telegram HTML, empty sections left out
 - `format_match_report()` for `match-report`
 
@@ -335,6 +336,7 @@ Stores the incremental catalog state:
 - `catalog_searches`: every ISBN searched in the Bremen catalog, with hit URL and time
 - `library_matches`: the first catalog hit per READO wishlist book and its Merkliste status (`added`, `already_listed`, `failed`, `needs_review`, `ebook`: only e-books of the online branch, never added; such Merkliste entries are removed)
 - `catalog_editions`: every catalog edition found per wishlist book, with catalog title, copy numbers (identify the catalog record on the Merkliste) and Merkliste status
+- `get_wishlist_owners()`: which wishlists (own, second) are behind each catalog title, for the owner labels in Telegram; current wishlists count, for books on none any more the ones they were on
 
 ### `repositories/merkliste_removals.py`
 

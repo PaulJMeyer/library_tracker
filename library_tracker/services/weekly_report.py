@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from library_tracker.config import rare_chance_settings
 from library_tracker.models import DailyCopyStatus, Loan, WeeklyLoan, WeeklyReport
 from library_tracker.repositories.availability import get_daily_copy_statuses
+from library_tracker.repositories.library_matches import get_wishlist_owners
 from library_tracker.repositories.status import get_database_status
 from library_tracker.repositories.weekly_reports import (
     count_new_wishlist_books_since,
@@ -163,4 +164,5 @@ def build_weekly_report(
         "open_isbns": status["open_isbns"],
         "runs": runs,
         "runs_with_warnings": runs_with_warnings,
+        "owners": get_wishlist_owners(connection),
     }

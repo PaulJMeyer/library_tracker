@@ -75,6 +75,7 @@ Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `comman
 
 - [x] monitor the wishlist of another READO account with the same rules (`READO_SECOND_WISHLIST_URL`, books go on the same library Merkliste)
 - [x] separate state per account: list membership is stored per READO list (`wishlist`, `second_wishlist`, finished lists), so it is known which account wants a book; matches and Merkliste entries are shared per book, a book leaves the Merkliste only when no wishlist has it any more (the second account's books when they leave its wishlist)
+- [x] show whose wishlist a book comes from under "Neu auf der Merkliste", "Von der Merkliste entfernt", "Bitte prüfen" and in the weekly summary ("(Name)" or "(du + Name)"; own books unmarked)
 - [x] separate section at the end of the Telegram message ("Von X's Wunschliste:" with available and orderable titles, name from `READO_SECOND_WISHLIST_NAME`)
 
 ### P2 — Loans and orders from Telegram (only with explicit confirmation)

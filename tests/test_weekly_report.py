@@ -178,10 +178,12 @@ def test_weekly_report_content(connection: sqlite3.Connection) -> None:
     assert [loan["title"] for loan in report["loans"] or []] == ["Bald fällig", "Später fällig"]
     assert (report["runs"], report["runs_with_warnings"]) == (2, 1)
 
-    message = format_weekly_report(report)
+    report["owners"]["frisch|"] = frozenset({"second_wishlist"})
+    message = format_weekly_report(report, second_owner="Alex")
+    assert "• Frisch (Alex)" in message
     assert message.startswith("<b>📊 Wochenbericht 30.11.–06.12.2026</b>")
     assert "• 1 neue(s) Buch/Bücher auf der Wunschliste" in message
-    assert "<i>Neu auf der Merkliste (1)</i>\n• Frisch" in message
+    assert "<i>Neu auf der Merkliste (1)</i>\n• Frisch (Alex)" in message
     assert "<i>Wieder ausleihbar oder bestellbar (2)</i>" in message
     assert "• Die Zeitmaschine" in message
     assert "⭐ Seltene Chancen der Woche" in message

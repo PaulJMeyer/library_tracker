@@ -673,3 +673,42 @@ def test_format_telegram_message_marks_rare_chances_with_legend() -> None:
     assert "⭐ seltene Chance" in message
     plain = format_telegram_message(items, today=datetime.date(2026, 12, 31))
     assert "⭐" not in plain
+
+
+def test_origin_label_names_the_second_wishlist_owner() -> None:
+    from library_tracker.output import origin_label
+
+    own, second = frozenset({"wishlist"}), frozenset({"second_wishlist"})
+    both = own | second
+    assert origin_label(None, "Alex") == ""
+    assert origin_label(own, "Alex") == ""
+    assert origin_label(second, "Alex") == " (Alex)"
+    assert origin_label(both, "Alex") == " (du + Alex)"
+    assert origin_label(second, None) == " (zweite Wunschliste)"
+    assert origin_label(both, None) == " (beide Wunschlisten)"
+
+
+def test_format_telegram_message_shows_origin_of_changed_titles() -> None:
+    import datetime
+
+    from library_tracker.output import format_telegram_message
+
+    owners = {
+        "zeitmaschine|": frozenset({"second_wishlist"}),
+        "geteiltes buch|": frozenset({"wishlist", "second_wishlist"}),
+        "eigenes|": frozenset({"wishlist"}),
+    }
+    message = format_telegram_message(
+        [],
+        today=datetime.date(2026, 12, 3),
+        added_titles=["¬Die¬ Zeitmaschine : Roman", "Eigenes"],
+        removed_titles=["Geteiltes Buch"],
+        review_titles=["Unbekannt"],
+        owners=owners,
+        second_owner="Alex",
+    )
+
+    assert "• Die Zeitmaschine : Roman (Alex)" in message
+    assert "• Eigenes\n" in message
+    assert "• Geteiltes Buch (du + Alex)" in message
+    assert "• Unbekannt" in message

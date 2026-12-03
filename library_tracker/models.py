@@ -239,3 +239,5 @@ class WeeklyReport(TypedDict):
     open_isbns: int
     runs: int
     runs_with_warnings: int
+    # Wishlists behind each book (`book_key_text`), for the owner labels.
+    owners: dict[str, frozenset[str]]

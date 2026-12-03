@@ -74,6 +74,11 @@ def require_env(name: str) -> str:
 SECOND_WISHLIST_NAME_ENV_VAR = "READO_SECOND_WISHLIST_NAME"
 
 
+def second_wishlist_owner() -> str | None:
+    """Name of the second wishlist's owner (READO_SECOND_WISHLIST_NAME), if set."""
+    return os.getenv(SECOND_WISHLIST_NAME_ENV_VAR, "").strip() or None
+
+
 def second_wishlist_heading() -> str:
     """Telegram heading for the second wishlist, e.g. 'Von Paulas Wunschliste:'.
 
