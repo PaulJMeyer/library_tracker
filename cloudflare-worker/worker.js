@@ -1,0 +1,218 @@
+/**
+ * library-tracker Cloudflare Worker (free tier, no dependencies, no build step).
+ *
+ * 1. Cron: starts the daily workflow of the private runner repository on time
+ *    via `workflow_dispatch` (GitHub's own `schedule` starts late or not at all).
+ * 2. Telegram webhook: accepts bot commands from the configured chat only and
+ *    starts a workflow in the private runner that answers in Telegram.
+ *
+ * The Worker never sees personal data: it only forwards a command name and a
+ * number to GitHub. Configuration (see README.md):
+ *   secrets: GITHUB_TOKEN, TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET
+ *   variables: GITHUB_REPO, TELEGRAM_CHAT_ID
+ *   optional: GITHUB_BRANCH (main), DAILY_WORKFLOW (daily.yml),
+ *             COMMAND_WORKFLOW (command.yml), DAILY_HOUR (3, Berlin time)
+ */
+
+export const DEFAULT_TOP = 10;
+export const MAX_TOP = 50;
+
+export const BOT_COMMANDS = [
+  { command: "status", description: "Datenbank-Statistik und letzter Lauf" },
+  { command: "top", description: "Meist ausgeliehene Titel, z. B. /top 10" },
+  { command: "lauf", description: "Täglichen Lauf jetzt starten" },
+  { command: "hilfe", description: "Alle Befehle" },
+];
+
+export const HELP_TEXT = [
+  "📚 <b>library-tracker</b>",
+  "",
+  "/status – Datenbank-Statistik und letzter Lauf",
+  `/top [Anzahl] – meist ausgeliehene Titel (Standard ${DEFAULT_TOP}, höchstens ${MAX_TOP})`,
+  "/lauf – täglichen Lauf jetzt starten",
+  "/hilfe – diese Übersicht",
+  "",
+  "Antworten kommen nach etwa 1–2 Minuten, weil GitHub den Befehl ausführt.",
+].join("\n");
+
+/** Parse "/top@MyBot 5" into { name: "top", count: 5 }; null for non-commands. */
+export function parseCommand(text) {
+  const match = /^\/([a-zA-Z_]+)(?:@\w+)?(?:\s+(.*))?$/s.exec((text || "").trim());
+  if (!match) return null;
+  const name = match[1].toLowerCase();
+  const argument = (match[2] || "").trim();
+  if (name === "status") return { name: "status" };
+  if (name === "lauf" || name === "sync") return { name: "lauf" };
+  if (name === "top") {
+    const parsed = Number.parseInt(argument, 10);
+    const count = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), MAX_TOP) : DEFAULT_TOP;
+    return { name: "top", count };
+  }
+  if (name === "hilfe" || name === "help" || name === "start") return { name: "hilfe" };
+  return { name: "unknown" };
+}
+
+/** Hour of the day in Berlin (handles summer/winter time). */
+export function berlinHour(date) {
+  const hour = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Berlin",
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
+  return Number.parseInt(hour, 10);
+}
+
+/** Compare two strings without leaking the position of the first difference. */
+export function safeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+export async function sendTelegram(env, text, fetchFn = fetch) {
+  const response = await fetchFn(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      chat_id: env.TELEGRAM_CHAT_ID,
+      text,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+    }),
+  });
+  return response.ok;
+}
+
+/** Start a workflow in the private runner. Returns null on success, else an error text. */
+export async function dispatchWorkflow(env, workflow, inputs = {}, fetchFn = fetch) {
+  const url = `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${workflow}/dispatches`;
+  const response = await fetchFn(url, {
+    method: "POST",
+    headers: {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${env.GITHUB_TOKEN}`,
+      "content-type": "application/json",
+      "user-agent": "library-tracker-worker",
+      "x-github-api-version": "2022-11-28",
+    },
+    body: JSON.stringify({ ref: env.GITHUB_BRANCH || "main", inputs }),
+  });
+  if (response.status === 204 || response.ok) return null;
+  const hints = {
+    401: "Token ungültig oder abgelaufen",
+    403: "Token hat keine Actions-Schreibrechte",
+    404: "Repository, Workflow-Datei oder Token-Zugriff falsch",
+    422: "Branch falsch oder Workflow ohne workflow_dispatch",
+  };
+  return `GitHub HTTP ${response.status}${hints[response.status] ? ` (${hints[response.status]})` : ""}`;
+}
+
+/** Handle one Telegram update. Messages from other chats are ignored silently. */
+export async function handleUpdate(update, env, fetchFn = fetch) {
+  const message = update && (update.message || update.edited_message);
+  if (!message || !message.chat || String(message.chat.id) !== String(env.TELEGRAM_CHAT_ID)) {
+    return "ignored";
+  }
+  const command = parseCommand(message.text);
+  if (!command || command.name === "unknown" || command.name === "hilfe") {
+    await sendTelegram(env, HELP_TEXT, fetchFn);
+    return "help";
+  }
+
+  let workflow = env.COMMAND_WORKFLOW || "command.yml";
+  let inputs = { command: command.name };
+  let ack = `⏳ /${command.name} läuft, die Antwort kommt in 1–2 Minuten.`;
+  if (command.name === "top") {
+    inputs = { command: "top", count: String(command.count) };
+    ack = `⏳ /top ${command.count} läuft, die Antwort kommt in 1–2 Minuten.`;
+  } else if (command.name === "lauf") {
+    workflow = env.DAILY_WORKFLOW || "daily.yml";
+    inputs = {};
+    ack = "⏳ Der tägliche Lauf startet jetzt. Die Übersicht kommt wie gewohnt, wenn sich etwas geändert hat.";
+  }
+
+  const error = await dispatchWorkflow(env, workflow, inputs, fetchFn);
+  await sendTelegram(env, error ? `⚠️ Konnte /${command.name} nicht starten: ${error}.` : ack, fetchFn);
+  return error ? "error" : command.name;
+}
+
+/** Register the webhook (with secret token) and the command menu at Telegram. */
+export async function setup(env, origin, fetchFn = fetch) {
+  const api = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}`;
+  const post = (method, body) =>
+    fetchFn(`${api}/${method}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }).then((response) => response.json());
+  const webhook = await post("setWebhook", {
+    url: `${origin}/telegram`,
+    secret_token: env.TELEGRAM_WEBHOOK_SECRET,
+    allowed_updates: ["message"],
+    drop_pending_updates: true,
+  });
+  const commands = await post("setMyCommands", { commands: BOT_COMMANDS });
+  return { webhook: Boolean(webhook.ok), commands: Boolean(commands.ok), description: webhook.description || "" };
+}
+
+export async function runScheduled(scheduledTime, env, fetchFn = fetch) {
+  // Two cron triggers (01:17 and 02:17 UTC); only the one that is DAILY_HOUR in Berlin starts the run.
+  if (berlinHour(new Date(scheduledTime)) !== Number(env.DAILY_HOUR || 3)) return "skipped";
+  const error = await dispatchWorkflow(env, env.DAILY_WORKFLOW || "daily.yml", {}, fetchFn);
+  if (error) {
+    await sendTelegram(env, `⚠️ Der tägliche Lauf konnte nicht gestartet werden: ${error}.`, fetchFn);
+    return "error";
+  }
+  return "started";
+}
+
+const missingConfig = (env) =>
+  ["GITHUB_TOKEN", "GITHUB_REPO", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_WEBHOOK_SECRET"].filter(
+    (name) => !env[name],
+  );
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const missing = missingConfig(env);
+    if (missing.length) return new Response(`Fehlende Einstellungen: ${missing.join(", ")}`, { status: 500 });
+
+    if (url.pathname === "/telegram" && request.method === "POST") {
+      if (!safeEqual(request.headers.get("x-telegram-bot-api-secret-token"), env.TELEGRAM_WEBHOOK_SECRET)) {
+        return new Response("forbidden", { status: 403 });
+      }
+      let update;
+      try {
+        update = await request.json();
+      } catch {
+        return new Response("ok");
+      }
+      try {
+        await handleUpdate(update, env);
+      } catch (error) {
+        console.log(`Update failed: ${error && error.name}`);
+      }
+      // Always 200, otherwise Telegram repeats the update.
+      return new Response("ok");
+    }
+
+    if (url.pathname === "/setup" && request.method === "GET") {
+      if (!safeEqual(url.searchParams.get("secret"), env.TELEGRAM_WEBHOOK_SECRET)) {
+        return new Response("forbidden", { status: 403 });
+      }
+      const result = await setup(env, url.origin);
+      const ok = result.webhook && result.commands;
+      const text = ok
+        ? "✅ Webhook und Befehlsmenü eingerichtet. Schick dem Bot jetzt /status."
+        : `❌ Einrichtung fehlgeschlagen: ${JSON.stringify(result)}`;
+      return new Response(text, { status: ok ? 200 : 502, headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
+
+    return new Response("library-tracker worker läuft.", { headers: { "content-type": "text/plain; charset=utf-8" } });
+  },
+
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(runScheduled(controller.scheduledTime, env));
+  },
+};

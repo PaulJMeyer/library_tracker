@@ -9,6 +9,7 @@ library_tracker/
 ├── library_tracker/
 │   ├── __init__.py
 │   ├── __main__.py
+│   ├── bot_replies.py
 │   ├── cli.py
 │   ├── config.py
 │   ├── database.py
@@ -56,6 +57,7 @@ library_tracker/
 ├── tests/
 │   ├── __init__.py
 │   ├── conftest.py
+│   ├── test_bot_replies.py
 │   ├── test_cli.py
 │   ├── test_database.py
 │   ├── test_demo.py
@@ -81,10 +83,18 @@ library_tracker/
 │   ├── AI_CONTEXT.md
 │   └── workflows/
 │       └── ci.yml
+├── cloudflare-worker/
+│   ├── README.md
+│   ├── worker.js
+│   ├── wrangler.toml
+│   ├── package.json
+│   └── test/
+│       └── worker.test.js
 ├── .git-blame-ignore-revs
 ├── docs/
 │   └── private-runner/
 │       ├── README.md
+│       ├── command.yml
 │       └── daily.yml
 ├── data/
 │   └── library_tracker.db
@@ -109,7 +119,7 @@ clients/     repositories/
   ↓              ↓
 parsers/        SQLite
 
-shared: config.py, isbn.py, models.py, database.py, output.py, progress.py, titles.py
+shared: config.py, isbn.py, models.py, database.py, output.py, bot_replies.py, progress.py, titles.py
 
 demo/ uses services/ with an offline library client instead of clients/library.py
 ```
@@ -145,6 +155,14 @@ Formatting only, no network or database access:
 - `due_soon_loans()` / `format_loan_reminders()`: loans due within 3 days (overdue included), shown first as "Bald zurückgeben" with a daily countdown ("fällig morgen", "in 2 Tagen")
 - `format_telegram_message()`: HTML overview with the loan reminder, "Ausleihbar", "Bestellbar" (both with page counts), added/removed titles, "Bitte prüfen", warnings and the optional second-wishlist section
 - `format_match_report()` for `match-report`
+
+### `bot_replies.py`
+
+Formatting only: Telegram answers to the bot commands `/status` (`format_status_reply()`, same counts as `status`) and `/top N` (`format_top_reply()`, compact list of the most loaned titles). Used by `status --telegram` and `loan-stats --telegram`.
+
+### `cloudflare-worker/`
+
+A single-file Cloudflare Worker (JavaScript, no dependencies, tested with `node --test` in CI). Its cron triggers start the private runner's `daily.yml` at 03:17 Berlin time via `workflow_dispatch`; its `/telegram` webhook accepts commands from the configured chat only (secret token header) and starts `command.yml` (`/status`, `/top`) or `daily.yml` (`/lauf`). It never handles personal data. `/setup` registers the webhook and the command menu.
 
 ### `progress.py`
 

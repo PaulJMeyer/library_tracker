@@ -46,12 +46,13 @@ The daily run in the private runner reads READO, matches wishlist books against 
 ### P1 — Reliable start and interactive Telegram
 
 GitHub starts scheduled runs late or not at all on free accounts, and the bot
-can only send messages so far. Planned approach: a small serverless function
-(e.g. Cloudflare Workers, free tier) that
+could only send messages. A small Cloudflare Worker (free tier)
 
-- [ ] starts the daily workflow on time via `workflow_dispatch` (replaces the GitHub `schedule`)
-- [ ] receives Telegram messages through a webhook (only from the configured chat ID, with a secret token)
-- [ ] starts a GitHub workflow for each command, which answers in Telegram (about 1–3 minutes)
+- [x] starts the daily workflow on time via `workflow_dispatch` (replaces the GitHub `schedule`; 03:17 Berlin in summer and winter)
+- [x] receives Telegram messages through a webhook (only from the configured chat ID, with a secret token)
+- [x] starts a GitHub workflow for each command, which answers in Telegram (about 1–2 minutes): `/status`, `/top N`, `/lauf` (daily run now), `/hilfe`
+
+Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `command.yml` in the private runner.
 
 ### P1 — More useful Telegram messages
 
@@ -66,7 +67,7 @@ can only send messages so far. Planned approach: a small serverless function
 ### P1 — Availability statistics
 
 - [x] loan quota per title from the daily availability snapshots (`loan-stats`; also the basis for "seltene Chance")
-- [ ] Telegram command for the X most loaned books (e.g. `/top 10`), sorted by loan quota, highest first
+- [x] Telegram command for the X most loaned books (e.g. `/top 10`), sorted by loan quota, highest first
 
 ### P1 — Second READO account
 
@@ -109,7 +110,7 @@ automatically (e.g. a careful title/author search with "Bitte prüfen").
 
 ### Own server
 
-The Cloudflare Worker comes first. Later the tracker should run on its own server.
+The Cloudflare Worker is in place. Later the tracker should run on its own server.
 Which one is still open: Steam Deck, a free online server or a Raspberry Pi.
 
 - [ ] daily run as a timer on the server (replaces GitHub Actions and the Worker start)
