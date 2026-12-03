@@ -38,6 +38,7 @@ The daily run in the private runner reads READO, matches wishlist books against 
 - [x] an e-book-only edition no longer keeps an English print edition off the Merkliste (English editions are only skipped when another non-e-book edition is in the catalog)
 - [x] Telegram overview with available and orderable titles (with page counts), added and removed titles plus warnings
 - [x] Merkliste re-read in a fresh library session after adding or removing entries (the old session only returned the first page)
+- [x] Merkliste pages are read by explicit position: the OPAC's "show" returns the page viewed last, so after availability pages or a delete the read stopped early (the check after a removal saw 0 of 78 entries and warned although the delete had worked)
 - [x] failing steps become warnings, the rest of the run continues
 - [x] an empty READO list is accepted, a list that failed to load is a warning and stays unchanged
 - [x] private runner repository; the public repository holds no personal data

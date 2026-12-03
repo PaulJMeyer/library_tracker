@@ -86,10 +86,12 @@ def test_get_all_memorize_pages_and_remove_entries() -> None:
         )
         + "</form>"
     )
-    with patch("library_tracker.clients.library._get", return_value=first):
+    with patch("library_tracker.clients.library._get", return_value=first) as get:
         pages = client.get_all_memorize_pages()
     assert len(pages) == 1
     assert len(pages[0]["entries"]) == 3
+    # Never "methodToCall=show": it returns the page viewed last, not the first one.
+    assert get.call_args.args[1].endswith("memorizelist.do?methodToCall=pos&curPos=1")
 
     full_page = response(
         '<form id="MemorizeBean"><input name="CSId" value="csid"></form>'
