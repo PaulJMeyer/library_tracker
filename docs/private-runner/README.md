@@ -61,6 +61,8 @@ The daily run sends one message with two sections:
 
 🆕 marks books that were not in that section of the last message, ⭐ "seltene Chance" marks books that were usually unavailable (no free copy on 75 % of the days, only after 4 weeks of data). To change the thresholds, add `RARE_CHANCE_MIN_DAYS` and `RARE_CHANCE_MIN_QUOTA` to the `env` of the sync step in `daily.yml`; without them the defaults apply.
 
+On Sundays a second message follows, the **Wochenbericht** of the last 7 days (the first one right after the update). `WEEKLY_REPORT_WEEKDAY` in the `env` of the sync step changes the day (1 = Monday … 7 = Sunday, 0 = off).
+
 Each book is listed once, even if several editions are on the Merkliste. If `READO_SECOND_WISHLIST_URL` is set, the titles of the second wishlist follow in their own section.
 
 Titles added to the Merkliste in this run are listed under **Neu auf der Merkliste**, removed ones under **Von der Merkliste entfernt**. Alternative editions that are a single volume of a multi-volume edition are not added; they appear once under **Bitte prüfen**. Fully loaned titles stay on the Merkliste and are simply not shown.

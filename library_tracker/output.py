@@ -15,6 +15,7 @@ from library_tracker.models import (
     LoanStatistic,
     MatchReportRow,
     ScrapeResult,
+    WeeklyReport,
 )
 from library_tracker.titles import (
     book_key,
@@ -464,4 +465,73 @@ def format_loan_statistics(statistics: list[LoanStatistic], *, top: int | None =
             f" | {stat['days']} Tag(e), {stat['copies']} Ex. | {stat['last_day']}: {today}"
             f" | {strip_sort_markers(stat['title'])}"
         )
+    return "\n".join(lines)
+
+
+def _short_unique_titles(titles: list[str]) -> list[str]:
+    """Short titles, each book once (several editions share one line)."""
+    seen: dict[str, str] = {}
+    for title in titles:
+        seen.setdefault(book_key_text(title), short_title(title))
+    return list(seen.values())
+
+
+def _weekly_section(heading: str, titles: list[str]) -> list[str]:
+    unique = _short_unique_titles(titles)
+    if not unique:
+        return []
+    return [f"<i>{heading} ({len(unique)})</i>", *(f"• {html.escape(t)}" for t in unique)]
+
+
+def format_weekly_report(report: WeeklyReport) -> str:
+    """Telegram HTML message of the weekly summary; empty sections are left out."""
+    start = datetime.date.fromisoformat(report["start"])
+    end = datetime.date.fromisoformat(report["end"])
+    lines = [f"<b>📊 Wochenbericht {start.strftime('%d.%m.')}–{end.strftime('%d.%m.%Y')}</b>"]
+
+    merkliste = [
+        *_weekly_section("Neu auf der Merkliste", report["added_titles"]),
+        *_weekly_section("Von der Merkliste entfernt", report["removed_titles"]),
+    ]
+    new_books = report["new_wishlist_books"]
+    if new_books:
+        merkliste.insert(0, f"• {new_books} neue(s) Buch/Bücher auf der Wunschliste")
+    lines += ["", "<b>Merkliste</b>", *(merkliste or ["– keine Änderungen –"])]
+
+    availability = [
+        *_weekly_section("Wieder ausleihbar oder bestellbar", report["became_available"]),
+        *_weekly_section("Jetzt verliehen", report["became_unavailable"]),
+    ]
+    lines += ["", "<b>Verfügbarkeit</b>", *(availability or ["– keine Änderungen –"])]
+
+    if report["rare_chances"]:
+        lines += ["", f"<b>{RARE_MARKER} Seltene Chancen der Woche</b>"]
+        lines += [f"• {html.escape(t)}" for t in _short_unique_titles(report["rare_chances"])]
+
+    if report["most_loaned"]:
+        lines += ["", "<b>Am häufigsten verliehen</b>"]
+        lines += [
+            f"{index}. {html.escape(short_title(stat['title']))} – {stat['loan_quota']:.0%}"
+            for index, stat in enumerate(report["most_loaned"], start=1)
+        ]
+
+    if report["loans"] is not None:
+        lines += ["", f"<b>Ausgeliehen ({len(report['loans'])})</b>"]
+        lines += [
+            f"• {html.escape(short_title(loan['title']))}"
+            + (f" – bis {loan['due_date']}" if loan["due_date"] else "")
+            for loan in report["loans"]
+        ] or ["– nichts –"]
+
+    runs = f"{report['runs']} Läufe"
+    if report["runs_with_warnings"]:
+        runs += f", {report['runs_with_warnings']} mit Warnungen"
+    lines += [
+        "",
+        "<b>Stand</b>",
+        f"• Wunschliste: {report['wishlist_books']} Bücher, "
+        f"{report['matched_books']} im Katalog gefunden",
+        f"• Noch {report['open_isbns']} ISBNs zu suchen",
+        f"• {runs} diese Woche",
+    ]
     return "\n".join(lines)

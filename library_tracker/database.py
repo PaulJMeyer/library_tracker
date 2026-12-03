@@ -207,6 +207,13 @@ CREATE TABLE IF NOT EXISTS telegram_overviews (
     sent_at TEXT NOT NULL,
     books TEXT
 );
+
+-- Last weekly report sent to the chat: its ISO week ("2026-W49") and local send time.
+CREATE TABLE IF NOT EXISTS weekly_reports (
+    chat_id TEXT PRIMARY KEY,
+    week TEXT NOT NULL,
+    sent_at TEXT NOT NULL
+);
 """
 
 

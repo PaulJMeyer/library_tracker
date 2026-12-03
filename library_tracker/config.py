@@ -132,3 +132,22 @@ def rare_chance_settings() -> tuple[int, float]:
     if quota > 1:
         quota /= 100
     return max(days, 0), quota
+
+
+# Weekly Telegram summary: ISO weekday of the report (1 = Monday ... 7 = Sunday,
+# 0 = no weekly report). The daily run sends it on that day.
+WEEKLY_REPORT_WEEKDAY_ENV_VAR = "WEEKLY_REPORT_WEEKDAY"
+WEEKLY_REPORT_DEFAULT_WEEKDAY = 7
+# Report days follow the local date, not the runner's UTC date.
+LOCAL_TIMEZONE = "Europe/Berlin"
+
+
+def weekly_report_weekday() -> int:
+    text = os.getenv(WEEKLY_REPORT_WEEKDAY_ENV_VAR, "").strip()
+    if not text:
+        return WEEKLY_REPORT_DEFAULT_WEEKDAY
+    if not text.isdigit() or int(text) > 7:
+        raise ConfigurationError(
+            f"{WEEKLY_REPORT_WEEKDAY_ENV_VAR} must be 1 (Monday) to 7 (Sunday), or 0 for none."
+        )
+    return int(text)

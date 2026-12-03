@@ -133,6 +133,10 @@ python -m library_tracker loan-stats
 python -m library_tracker loan-stats --top 10 --min-days 14
 python -m library_tracker loan-stats --top 10 --telegram   # answer to the bot command /top 10
 
+# Weekly summary of the last 7 days (from the database; the daily run sends it on Sundays)
+python -m library_tracker weekly-report
+python -m library_tracker weekly-report --telegram
+
 # READO
 python -m library_tracker reado-wishlist
 python -m library_tracker reado-sync
@@ -164,6 +168,8 @@ python -m library_tracker status --telegram   # answer to the bot command /statu
 `status` only reads the local database and prints counts, no titles: active books per READO list, wishlist books with a catalog hit, ISBNs of wishlist books that were never searched in the catalog, and the last `sync` run (start, end, warnings; a run without an end did not finish), the last Merkliste read and the last Telegram message.
 
 With `--telegram`, `status` and `loan-stats` send their result as a compact Telegram message instead of printing it (`loan-stats` then shows 10 titles by default, at most 50). These are the answers to the bot commands `/status` and `/top`.
+
+`weekly-report` builds the weekly summary of the last 7 days from the database only: new wishlist books, titles added to or removed from the Merkliste, books that became free (borrowable or orderable) or loaned compared with the week before, the ⭐ chances of the week, the three most loaned titles, current loans with due dates (only in the daily run, which reads the library account) and the status (wishlist books, catalog hits, open ISBNs, runs and runs with warnings). `sync --telegram` sends it as a second message on the report day (Sunday by default, `WEEKLY_REPORT_WEEKDAY=1`…`7`, `0` turns it off), the very first one on the next run; a missed report day is caught up on the next run. If the report fails, the daily run still counts as successful.
 
 
 `library-match` checks one active READO wishlist entry and stops at the first catalog hit among its prioritized ISBN candidates. `match-books` works through all active wishlist books, stores every searched ISBN in `catalog_searches` and continues with the next ISBNs on the following run, so books with many editions are covered over several runs. It does not stop at the first hit: every edition found in the catalog is stored in `catalog_editions`. ISBNs without a hit are searched again after 30 days, found ISBNs never. `merkliste-add` puts every found edition on the Merkliste (English editions only if the catalog has no other edition of the book; e-book-only editions do not count, so an English hardcover is added when the catalog only has an e-book otherwise), skips catalog records that are already on the Merkliste (same copy number; title comparison if the catalog shows no copies) and retries failed additions on the next run. An edition that was added (or found on the Merkliste) earlier but whose catalog record is no longer on the Merkliste is added again. If the hit is an alternative edition (not the exact READO ISBN) and a single volume of a multi-volume edition ("Band 3", "Bd. 2", "Vol. 1"), it is not added but reported for manual review. Fully loaned Merkliste entries are no longer removed automatically. Records whose copies are all e-books of the Online-Zweigstelle are not added either (status `ebook`). `merkliste-cleanup` removes e-book-only entries and books, with all their editions, that are on a finished READO list (TBR, reading, completed, abandoned) and not on a wishlist; each book is checked once (state in `merkliste_removals`). Every entry is deleted from a freshly loaded Merkliste page in a new library session, named by its own checkbox on that page, and a removal only counts once a read of the Merkliste in another new session no longer shows the entry; otherwise it is reported as failed (the Telegram warning names the titles) and retried; if other entries vanished as well, the removal is reported as failed too. Entries that belong to a book still on a wishlist are kept, and a book that comes back to a wishlist is added again. Titles are compared with a strict key (series part kept, subtitle after ':' and leading article dropped), copy numbers first wherever known.
@@ -242,6 +248,8 @@ TELEGRAM_CHAT_ID=...
 # optional: thresholds of the "seltene Chance" marker (defaults: 28 days, 75 %)
 RARE_CHANCE_MIN_DAYS=28
 RARE_CHANCE_MIN_QUOTA=0.75
+# optional: weekday of the weekly summary (1 = Monday ... 7 = Sunday, 0 = none; default 7)
+WEEKLY_REPORT_WEEKDAY=7
 ```
 
 ## Development checks
@@ -274,7 +282,7 @@ The scheduled pipeline (`sync --telegram`) runs these steps once a day; every st
 4. read the library Merkliste
 5. remove e-book-only entries and books that moved to a finished READO list or left the second wishlist (books still on a wishlist are kept)
 6. add newly found wishlist books and newly found editions of wishlist books (no e-books); if anything was added or removed, read the Merkliste again in a fresh library session
-7. send the Telegram overview (loans due in the next 3 days first, then available, orderable, added, removed, warnings; each book listed once even with several editions, shortest first, as title without subtitle plus page count; books that were not in that section of the last sent overview are marked 🆕, books that are usually unavailable are marked ⭐ "seltene Chance"), but only if it differs from the last message (the 🆕 and ⭐ markers alone never count as a change); runs with warnings always send, and so does every run while a loan is due soon; books on the optional second wishlist get their own section)
+7. send the Telegram overview (loans due in the next 3 days first, then available, orderable, added, removed, warnings; each book listed once even with several editions, shortest first, as title without subtitle plus page count; books that were not in that section of the last sent overview are marked 🆕, books that are usually unavailable are marked ⭐ "seltene Chance"), but only if it differs from the last message (the 🆕 and ⭐ markers alone never count as a change); runs with warnings always send, and so does every run while a loan is due soon; books on the optional second wishlist get their own section); on Sundays a weekly summary follows as a second message
 
 
 Planned features are listed in the [roadmap](ROADMAP.md).

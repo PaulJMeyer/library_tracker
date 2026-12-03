@@ -59,7 +59,7 @@ Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `comman
 ### P1 — More useful Telegram messages
 
 - [x] send only when something changed (`--always` to force)
-- [ ] short weekly summary
+- [x] short weekly summary (`weekly-report`; sent by the daily run on Sundays, the first one on the next run; `WEEKLY_REPORT_WEEKDAY` changes the day, `0` turns it off): Merkliste changes, books that became available or loaned, ⭐ chances of the week, most loaned titles, current loans, wishlist and run status
 - [x] mark titles that are new in the overview since the last sent message (🆕; also when a book moves from Bestellbar to Ausleihbar; the marker alone does not trigger a resend)
 - [x] easier to read: one short line per book (no shelf or branch, subtitle dropped), sorted by page count, shortest first
 - [x] "seltene Chance" ⭐: mark titles that are usually unavailable but available today (no free copy on at least 75 % of the observed days, all editions counted together); only for books with at least 4 weeks of data (`RARE_CHANCE_MIN_DAYS`, `RARE_CHANCE_MIN_QUOTA`); the marker alone does not trigger a resend

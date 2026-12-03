@@ -43,7 +43,8 @@ library_tracker/
 │   │   ├── library_matches.py
 │   │   ├── merkliste_removals.py
 │   │   ├── status.py
-│   │   └── telegram_overviews.py
+│   │   ├── telegram_overviews.py
+│   │   └── weekly_reports.py
 │   └── services/
 │       ├── __init__.py
 │       ├── library_scrape.py
@@ -53,6 +54,7 @@ library_tracker/
 │       ├── library_matching.py
 │       ├── merkliste_cleanup.py
 │       ├── loan_statistics.py
+│       ├── weekly_report.py
 │       └── sync.py
 ├── tests/
 │   ├── __init__.py
@@ -78,6 +80,7 @@ library_tracker/
 │   ├── test_reado_lists.py
 │   ├── test_repositories.py
 │   ├── test_services.py
+│   ├── test_weekly_report.py
 │   └── test_status.py
 ├── .github/
 │   ├── AI_CONTEXT.md
@@ -139,7 +142,7 @@ Central configuration boundary:
 - loads `.env`
 - defines READO list types (including the optional `second_wishlist`) and their environment variables
 - `WISHLIST_TYPES` / `WISHLIST_TYPES_SQL`: both wishlists, shared by all queries that ask "is this book on a wishlist?"
-- provides `require_env()`, `get_reado_list_url()`, `configured_reado_list_types()`, `second_wishlist_heading()`, `get_telegram_settings()` and `rare_chance_settings()` (thresholds of the "seltene Chance" marker, defaults 28 days and 75 %)
+- provides `require_env()`, `get_reado_list_url()`, `configured_reado_list_types()`, `second_wishlist_heading()`, `get_telegram_settings()`, `rare_chance_settings()` (thresholds of the "seltene Chance" marker, defaults 28 days and 75 %) and `weekly_report_weekday()`; `LOCAL_TIMEZONE` (Europe/Berlin) decides the report day
 - stores external base URLs
 
 ### `isbn.py`
@@ -155,6 +158,7 @@ Formatting only, no network or database access:
 - `format_telegram_message()`: one line per book (`short_title()` without subtitle, page count), sorted by page count with books without a count last; books whose `overview_book_key()` (status + title key) is missing from the last sent overview get 🆕, books in `rare_books` get ⭐ plus a legend line
 - `due_soon_loans()` / `format_loan_reminders()`: loans due within 3 days (overdue included), shown first as "Bald zurückgeben" with a daily countdown ("fällig morgen", "in 2 Tagen")
 - `format_telegram_message()`: HTML overview with the loan reminder, "Ausleihbar", "Bestellbar" (both with page counts), added/removed titles, "Bitte prüfen", warnings and the optional second-wishlist section
+- `format_weekly_report()`: the weekly summary as Telegram HTML, empty sections left out
 - `format_match_report()` for `match-report`
 
 ### `bot_replies.py`
@@ -344,6 +348,10 @@ State of the Merkliste cleanup per READO book (`removed`, `not_on_merkliste`, `n
 
 Fingerprint (hash) of the last Telegram overview per chat, so `sync --telegram` only sends when the overview changed. The date line does not count; the loan reminder counts down daily, so the overview is sent every day while a loan is due soon. It also stores the books of the last sent overview (`books`, one `overview_book_key` per line), so the next overview marks books that are new in a section with 🆕. The fingerprint is taken from the message without the 🆕 and ⭐ markers and without the ⭐ legend, so a marker alone never causes a resend.
 
+### `repositories/weekly_reports.py`
+
+Queries for the weekly summary (titles added to or removed from the Merkliste, new wishlist books and runs since a date) and the last weekly report per chat (`weekly_reports`: ISO week and local send time), so the report goes out once per report day.
+
 ## Services
 
 ### `services/library_scrape.py`
@@ -388,6 +396,10 @@ Removes e-book-only entries (online branch) from the Merkliste, and books that a
 ### `services/loan_statistics.py`
 
 Computes the loan quota per Merkliste title from the daily copy statuses (`loan-stats`): share of copy-days loaned or ordered, share of days without any free copy, observed days/copies and whether a copy was free on the last observed day. Only lendable copies with a known status count (same location rules as "bestellbar"). Sorted highest quota first; used by `/top N`. `rare_chance_books()` picks the books for the ⭐ "seltene Chance" marker: all editions of a book counted together, only days before today, first observed day at least `RARE_CHANCE_MIN_DAYS` ago and no free copy on at least `RARE_CHANCE_MIN_QUOTA` of the days. `sync --telegram` calls it through `get_rare_chance_books()`; if it fails, the overview is sent without stars.
+
+### `services/weekly_report.py`
+
+Builds the weekly summary (`WeeklyReport`) of the 7 days ending today from the database only: Merkliste changes, books that became free or loaned (state today compared with the last day before the week; books new this week or no longer on the Merkliste are left out), ⭐ chances that were free on a day of the week, the three most loaned titles, current loans (when the daily run passes them) and status counts. `weekly_report_due()` decides whether the daily run sends it: on the report weekday (`WEEKLY_REPORT_WEEKDAY`, default Sunday), the first one on the next run, a missed one on the next run, at most one a day. `output.format_weekly_report()` turns it into the Telegram message; `sync --telegram` sends it after the overview and only logs a failure.
 
 ### `services/sync.py`
 

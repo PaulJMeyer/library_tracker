@@ -3,8 +3,9 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from library_tracker.bot_replies import DEFAULT_TOP, MAX_TOP, format_status_reply, format_top_reply
 from library_tracker.clients.dnb import DnbError
@@ -14,18 +15,21 @@ from library_tracker.clients.openlibrary import OpenLibraryError
 from library_tracker.clients.reado import ReadoError
 from library_tracker.clients.telegram import TelegramClient, TelegramError
 from library_tracker.config import (
+    LOCAL_TIMEZONE,
     ConfigurationError,
     get_telegram_settings,
     second_wishlist_heading,
+    weekly_report_weekday,
 )
 from library_tracker.database import open_database
-from library_tracker.models import ReadoListType
+from library_tracker.models import Loan, ReadoListType
 from library_tracker.output import (
     format_database_status,
     format_history_line,
     format_loan_statistics,
     format_match_report,
     format_telegram_message,
+    format_weekly_report,
     overview_book_keys,
     print_scrape_result,
 )
@@ -37,6 +41,7 @@ from library_tracker.repositories.telegram_overviews import (
     overview_fingerprint,
     save_fingerprint,
 )
+from library_tracker.repositories.weekly_reports import get_last_report, save_report_week
 from library_tracker.services.library_matching import (
     add_matches_to_merkliste,
     build_match_report,
@@ -60,6 +65,11 @@ from library_tracker.services.metadata import (
 from library_tracker.services.reado_lists import plan_reado_lists
 from library_tracker.services.reado_sync import sync_lists
 from library_tracker.services.sync import run_sync
+from library_tracker.services.weekly_report import (
+    build_weekly_report,
+    report_week,
+    weekly_report_due,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -165,6 +175,11 @@ def build_parser() -> argparse.ArgumentParser:
         "merkliste-cleanup",
         help="Remove books on finished READO lists (TBR, reading, completed, abandoned) from the Merkliste.",
     )
+    weekly = commands.add_parser(
+        "weekly-report",
+        help="Show the weekly summary of the last 7 days from the database.",
+    )
+    weekly.add_argument("--telegram", action="store_true", help="Send the summary via Telegram.")
     sync = commands.add_parser(
         "sync",
         help="Daily pipeline: READO, metadata, catalog matches, Merkliste, overview.",
@@ -421,7 +436,46 @@ def _run_sync(*, telegram: bool, always: bool = False) -> int:
                 print("Telegram overview sent.")
             else:
                 print("Overview unchanged since the last Telegram message, nothing sent.")
+            _send_weekly_report_if_due(client, scrape["loans"])
     return 1 if report.warnings else 0
+
+
+def _local_today() -> date:
+    return datetime.now(ZoneInfo(LOCAL_TIMEZONE)).date()
+
+
+def _send_weekly_report_if_due(client: TelegramClient, loans: list[Loan]) -> None:
+    """Send the weekly summary on the configured weekday; a failure is only logged,
+    so the daily run (and its overview) still counts as successful."""
+    try:
+        today = _local_today()
+        with open_database() as connection:
+            last = get_last_report(connection, client.chat_id)
+            if not weekly_report_due(last, today, weekly_report_weekday()):
+                return
+            message = format_weekly_report(build_weekly_report(connection, today, loans=loans))
+            client.send_message(message)
+            save_report_week(
+                connection,
+                client.chat_id,
+                report_week(today),
+                f"{today.isoformat()}T{datetime.now(ZoneInfo(LOCAL_TIMEZONE)):%H:%M:%S}",
+            )
+        print("Telegram weekly report sent.")
+    except Exception as error:  # noqa: BLE001 - the daily overview matters more
+        print(f"Wochenbericht konnte nicht gesendet werden: {error}")
+
+
+def _run_weekly_report(*, telegram: bool) -> int:
+    today = _local_today()
+    with open_database() as connection:
+        message = format_weekly_report(build_weekly_report(connection, today))
+    if telegram:
+        _telegram_client().send_message(message)
+        print("Telegram weekly report sent.")
+        return 0
+    print(message)
+    return 0
 
 
 def _rare_chance_books() -> set[str]:
@@ -537,6 +591,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_merkliste_add()
         if args.command == "merkliste-cleanup":
             return _run_merkliste_cleanup()
+        if args.command == "weekly-report":
+            return _run_weekly_report(telegram=bool(args.telegram))
         if args.command == "sync":
             return _run_sync(telegram=bool(args.telegram), always=bool(args.always))
         if args.command == "library-search":

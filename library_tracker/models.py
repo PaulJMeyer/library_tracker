@@ -210,3 +210,32 @@ class DatabaseStatus(TypedDict):
     merkliste_checked_at: str | None
     telegram_sent_at: str | None
     last_run: SyncRun | None
+
+
+class WeeklyLoan(TypedDict):
+    title: str
+    due_date: str | None
+
+
+class WeeklyReport(TypedDict):
+    """Content of the weekly Telegram summary (`services/weekly_report.py`)."""
+
+    # First and last day of the week (the last day is the report day).
+    start: str
+    end: str
+    new_wishlist_books: int
+    added_titles: list[str]
+    removed_titles: list[str]
+    # Books with a free copy at the end of the week but not at its start, and back.
+    became_available: list[str]
+    became_unavailable: list[str]
+    most_loaned: list[LoanStatistic]
+    # Usually unavailable books ("seltene Chance") that were free on a day of the week.
+    rare_chances: list[str]
+    # None: loans unknown (report built without reading the library account).
+    loans: list[WeeklyLoan] | None
+    wishlist_books: int
+    matched_books: int
+    open_isbns: int
+    runs: int
+    runs_with_warnings: int

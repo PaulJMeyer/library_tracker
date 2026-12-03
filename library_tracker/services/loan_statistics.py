@@ -20,7 +20,7 @@ LOANED_STATUSES = frozenset({"entliehen", "bestellt"})
 FREE_STATUSES = frozenset({"ausleihbar", "bestellbar"})
 
 
-def _counts(row: DailyCopyStatus) -> bool:
+def counts_for_loan_quota(row: DailyCopyStatus) -> bool:
     """Only lendable copies with a known status (reference-only copies, the prison
     library and e-books are never loaned; 'unbekannt' says nothing)."""
     return row["status"] in LOANED_STATUSES | FREE_STATUSES and not any(
@@ -40,7 +40,7 @@ def compute_loan_statistics(
     by_title: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
     copies_by_title: dict[str, set[str]] = defaultdict(set)
     for row in rows:
-        if not _counts(row):
+        if not counts_for_loan_quota(row):
             continue
         by_title[row["title"]][row["day"]].append(row["status"])
         copies_by_title[row["title"]].add(row["media_number"])

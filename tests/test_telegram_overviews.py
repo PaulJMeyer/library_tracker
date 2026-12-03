@@ -5,6 +5,8 @@ import sqlite3
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import pytest
+
 from library_tracker.cli import main
 from library_tracker.clients.telegram import TelegramClient
 from library_tracker.database import get_connection
@@ -17,6 +19,12 @@ from library_tracker.repositories.telegram_overviews import (
     save_fingerprint,
 )
 from library_tracker.services.sync import SyncReport
+
+
+@pytest.fixture(autouse=True)
+def no_weekly_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests count overview messages; the weekly report has its own tests."""
+    monkeypatch.setenv("WEEKLY_REPORT_WEEKDAY", "0")
 
 
 def test_fingerprint_ignores_the_date_line() -> None:
