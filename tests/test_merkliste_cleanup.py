@@ -240,3 +240,17 @@ def test_removes_ebook_entries() -> None:
 
     assert results == [("", "Ein E-Book", "removed")]
     client.remove_entries.assert_called_once_with(["u1"])
+
+
+def test_ignored_ebook_delete_is_logged_with_the_title() -> None:
+    from library_tracker.services.merkliste_cleanup import remove_ebooks_from_merkliste
+
+    client = Mock(spec=LibraryClient)
+    client.remove_entries.return_value = False
+    ebook: MerklisteEntry = {"title": "Ein E-Book", "uuid": "u1", "page": PAGE, "ebook": True}
+    messages: list[str] = []
+
+    results = remove_ebooks_from_merkliste([ebook], client, progress=messages.append)
+
+    assert results == [("", "Ein E-Book", "failed")]
+    assert messages == ["  Löschen ignoriert, Eintrag noch da: Ein E-Book"]

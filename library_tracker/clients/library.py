@@ -91,10 +91,9 @@ class LibraryClient:
         named by its own checkbox field on that page, and the result is the state
         of the Merkliste after the deletes, not the status code.
 
-        Every delete and the final check run in a new OPAC session: after other
-        requests (availability pages) or a delete, paging through the Merkliste in
-        the same session can stop after the first page, and an entry further down
-        would wrongly count as gone.
+        Every delete and the final check run in a new OPAC session, and pages are
+        read by explicit position (see _wishlist_page_url), so an entry further
+        down never wrongly counts as gone.
 
         Raises LibraryClientError when other entries disappeared as well."""
         if not uuids:
@@ -200,8 +199,10 @@ class LibraryClient:
 
     @staticmethod
     def _wishlist_page_url(cur_pos: int) -> str:
-        method = "show" if cur_pos == 1 else f"pos&curPos={cur_pos}"
-        return f"{WISHLIST_URL}?methodToCall={method}"
+        # Always an explicit position: "methodToCall=show" returns the Merkliste page
+        # viewed last (after availability pages or a delete that can be the last page),
+        # so reading stopped early and entries further up counted as missing.
+        return f"{WISHLIST_URL}?methodToCall=pos&curPos={cur_pos}"
 
 
 def _get(

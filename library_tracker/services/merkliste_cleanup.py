@@ -54,6 +54,8 @@ def remove_ebooks_from_merkliste(
             continue
         try:
             removed = client.remove_entries([entry["uuid"]])
+            if not removed:
+                progress(f"  Löschen ignoriert, Eintrag noch da: {entry['title']}")
         except LibraryClientError as exc:
             progress(f"  Entfernen-Fehler bei {entry['title']}: {exc}")
             removed = False
@@ -100,10 +102,15 @@ def remove_finished_from_merkliste(
                     remaining = [e for e in remaining if not _matches(e, wanted, media_numbers)]
                     if not matching:
                         status = "not_on_merkliste"
-                    elif all(client.remove_entries([entry["uuid"]]) for entry in matching):
-                        status = "removed"
                     else:
-                        status = "failed"
+                        still_there = [
+                            entry["title"]
+                            for entry in matching
+                            if not client.remove_entries([entry["uuid"]])
+                        ]
+                        for still in still_there:
+                            progress(f"  Löschen ignoriert, Eintrag noch da: {still}")
+                        status = "failed" if still_there else "removed"
             except LibraryClientError as exc:
                 progress(f"  Entfernen-Fehler bei {isbn13}: {exc}")
                 status = "failed"

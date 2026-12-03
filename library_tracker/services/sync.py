@@ -165,9 +165,12 @@ def run_library_steps(
     removals = report.step("Merkliste aufräumen", lambda: _clean_up_merkliste(scrape, library))
     if removals:
         report.removed_titles = [title for _, title, status in removals if status == "removed"]
-        failed_removals = sum(status == "failed" for _, _, status in removals)
+        failed_removals = [title for _, title, status in removals if status == "failed"]
         if failed_removals:
-            report.warnings.append(f"{failed_removals} Titel nicht von der Merkliste entfernt")
+            report.warnings.append(
+                f"{len(failed_removals)} Titel nicht von der Merkliste entfernt: "
+                + ", ".join(failed_removals)
+            )
 
     removed = {merkliste_title_key(title) for title in report.removed_titles}
     existing = [
