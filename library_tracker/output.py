@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import datetime
-import html
-import re
 from pathlib import Path
 
 from library_tracker.config import READO_LIST_LABELS
@@ -15,12 +13,9 @@ from library_tracker.models import (
     LoanStatistic,
     MatchReportRow,
     ScrapeResult,
-    WeeklyReport,
 )
 from library_tracker.titles import (
     book_key,
-    book_key_text,
-    merkliste_title_key,
     strip_sort_markers,
 )
 
@@ -72,11 +67,18 @@ def format_copy_line(copy: Copy) -> str:
     return line
 
 
+def _titles_by_status(items: list[Item]) -> dict[str, list[str]]:
+    """Titles under Ausleihbar and Bestellbar, each book once."""
+    merged = merge_duplicate_items(items)
+    return {
+        status: [item["title"] for item in merged if item["overall_status"] == status]
+        for status in SUMMARY_STATUSES
+    }
+
+
 def format_status_summary(items: list[Item]) -> list[str]:
-    items = merge_duplicate_items(items)
     lines: list[str] = []
-    for status in SUMMARY_STATUSES:
-        titles = [item["title"] for item in items if item["overall_status"] == status]
+    for status, titles in _titles_by_status(items).items():
         lines.append(f"{STATUS_LABELS[status]} ({len(titles)}):")
         lines.extend(f"  - {title}" for title in titles)
         if not titles:
@@ -95,12 +97,7 @@ def format_results_markdown(items: list[Item]) -> str:
         "",
     ]
 
-    for status in SUMMARY_STATUSES:
-        titles = [
-            item["title"]
-            for item in merge_duplicate_items(items)
-            if item["overall_status"] == status
-        ]
+    for status, titles in _titles_by_status(items).items():
         lines.append(f"**{STATUS_LABELS[status]} ({len(titles)}):**")
         lines.extend(f"- {title}" for title in titles)
         if not titles:
@@ -155,217 +152,6 @@ def format_history_line(snapshot: AvailabilitySnapshot) -> str:
     return (
         f"{snapshot['checked_at']} | {snapshot['status']} | {snapshot['status_text']}{due_suffix}"
     )
-
-
-TELEGRAM_HEADINGS = {
-    "ausleihbar": "Ausleihbar in der Zentralbibliothek",
-    "bestellbar": "Bestellbar aus anderen Zweigstellen",
-}
-NEW_MARKER = "🆕"
-RARE_MARKER = "⭐"
-RARE_LEGEND = f"<i>{RARE_MARKER} seltene Chance: sonst meist nicht verfügbar</i>"
-SUBTITLE_PATTERN = re.compile(r"\s*:.*$")
-
-
-def _unique(values: list[str]) -> list[str]:
-    return list(dict.fromkeys(value for value in values if value))
-
-
-def overview_book_key(item: Item) -> str:
-    """Key of a book in one section of the overview, e.g. 'ausleihbar|zeitmaschine|'.
-
-    The status is part of the key, so a book moving from Bestellbar to Ausleihbar
-    counts as new in the overview."""
-    return f"{item['overall_status']}|{book_key_text(item['title'])}"
-
-
-def overview_book_keys(items: list[Item]) -> list[str]:
-    """Keys of all books shown under Ausleihbar or Bestellbar, sorted."""
-    return sorted(
-        {
-            overview_book_key(item)
-            for item in merge_duplicate_items(items)
-            if item["overall_status"] in SUMMARY_STATUSES
-        }
-    )
-
-
-def short_title(title: str) -> str:
-    """Title without sort markers and without a subtitle after ':'."""
-    stripped = strip_sort_markers(title)
-    return SUBTITLE_PATTERN.sub("", stripped) or stripped
-
-
-def format_telegram_item(item: Item, *, new: bool = False, rare: bool = False) -> str:
-    title = html.escape(short_title(item["title"]))
-    marker = (f"{NEW_MARKER} " if new else "") + (f"{RARE_MARKER} " if rare else "")
-    pages = f" · {item['pages']} S." if item.get("pages") else ""
-    return f"• {marker}{title}{pages}"
-
-
-def _page_sort_key(item: Item) -> tuple[int, int]:
-    """Shortest books first, books without page count last."""
-    pages = item.get("pages")
-    return (0, pages) if pages else (1, 0)
-
-
-def origin_label(owners: frozenset[str] | None, second_owner: str | None) -> str:
-    """Whose wishlist a book comes from, e.g. ' (Alex)' or ' (du + Alex)'.
-
-    Empty for books only on the own wishlist (or of unknown origin), so nothing
-    changes without a second READO account."""
-    if not owners or "second_wishlist" not in owners:
-        return ""
-    if "wishlist" in owners:
-        return f" (du + {second_owner})" if second_owner else " (beide Wunschlisten)"
-    return f" ({second_owner})" if second_owner else " (zweite Wunschliste)"
-
-
-def _with_origin(
-    title: str, owners: dict[str, frozenset[str]] | None, second_owner: str | None
-) -> str:
-    label = origin_label((owners or {}).get(book_key_text(title)), second_owner)
-    return strip_sort_markers(title) + label
-
-
-def _format_status_sections(
-    items: list[Item],
-    previous_books: set[str] | None = None,
-    rare_books: set[str] | None = None,
-) -> list[str]:
-    lines: list[str] = []
-    for status in SUMMARY_STATUSES:
-        matching = sorted(
-            (item for item in items if item["overall_status"] == status), key=_page_sort_key
-        )
-        lines.extend(["", f"<b>{TELEGRAM_HEADINGS[status]} ({len(matching)})</b>"])
-        lines.extend(
-            format_telegram_item(
-                item,
-                new=previous_books is not None and overview_book_key(item) not in previous_books,
-                rare=rare_books is not None and book_key_text(item["title"]) in rare_books,
-            )
-            for item in matching
-        )
-        if not matching:
-            lines.append("– keine –")
-    return lines
-
-
-LOAN_REMINDER_DAYS = 3
-
-
-def due_soon_loans(
-    loans: list[Loan], today: datetime.date, days: int = LOAN_REMINDER_DAYS
-) -> list[tuple[Loan, datetime.date]]:
-    """Loans due within `days` days from `today` (overdue ones included), earliest first.
-    Loans without a readable due date are skipped."""
-    due: list[tuple[Loan, datetime.date]] = []
-    for loan in loans:
-        if not loan["due_date"]:
-            continue
-        try:
-            due_date = datetime.datetime.strptime(loan["due_date"], "%d.%m.%Y").date()
-        except ValueError:
-            continue
-        if (due_date - today).days <= days:
-            due.append((loan, due_date))
-    return sorted(due, key=lambda entry: entry[1])
-
-
-def _due_label(due_date: datetime.date, today: datetime.date) -> str:
-    remaining = (due_date - today).days
-    date = due_date.strftime("%d.%m.")
-    if remaining < 0:
-        return f"überfällig seit {date}"
-    if remaining == 0:
-        return f"fällig heute ({date})"
-    if remaining == 1:
-        return f"fällig morgen ({date})"
-    return f"fällig in {remaining} Tagen ({date})"
-
-
-def format_loan_reminders(loans: list[Loan], today: datetime.date) -> list[str]:
-    """Telegram lines for loans due soon; empty when nothing is due.
-
-    The label counts down every day ("in 3 Tagen", "morgen", ...), so the overview
-    differs from the previous one and is sent daily while something is due."""
-    due = due_soon_loans(loans, today)
-    if not due:
-        return []
-    lines = ["", f"<b>⏰ Bald zurückgeben ({len(due)})</b>"]
-    lines.extend(
-        f"• {html.escape(strip_sort_markers(loan['title']))} – {_due_label(due_date, today)}"
-        for loan, due_date in due
-    )
-    return lines
-
-
-def format_telegram_message(
-    items: list[Item],
-    today: datetime.date | None = None,
-    *,
-    loans: list[Loan] | None = None,
-    added_titles: list[str] | None = None,
-    warnings: list[str] | None = None,
-    review_titles: list[str] | None = None,
-    removed_titles: list[str] | None = None,
-    second_wishlist_titles: list[str] | None = None,
-    own_wishlist_titles: list[str] | None = None,
-    second_wishlist_heading: str = "Von der zweiten Wunschliste:",
-    previous_books: set[str] | None = None,
-    rare_books: set[str] | None = None,
-    owners: dict[str, frozenset[str]] | None = None,
-    second_owner: str | None = None,
-) -> str:
-    """Telegram overview of available Merkliste titles.
-
-    With `second_wishlist_titles` (catalog titles of books on the second READO
-    wishlist) those titles get their own section under `second_wishlist_heading`.
-    They stay in the main section too when they are in `own_wishlist_titles`.
-    Loans due in the next days (`loans`) are listed first as a reminder.
-    Books whose `overview_book_key` is not in `previous_books` (the books of the
-    last sent overview) are marked as new; without `previous_books` nothing is.
-    Books whose `book_key_text` is in `rare_books` (usually unavailable, see
-    `services.loan_statistics.rare_chance_books`) get the "seltene Chance" marker.
-    With `owners` (`get_wishlist_owners`), added, removed and review titles from the
-    second wishlist name their owner (`second_owner`), see `origin_label`."""
-    today = today or datetime.date.today()
-    lines = [f"<b>📚 Merkliste – {today.strftime('%d.%m.%Y')}</b>"]
-    lines.extend(format_loan_reminders(loans or [], today))
-    items = merge_duplicate_items(items)
-    own_items = items
-    second_items: list[Item] = []
-    if second_wishlist_titles is not None:
-        second = {merkliste_title_key(title) for title in second_wishlist_titles}
-        own = {merkliste_title_key(title) for title in own_wishlist_titles or []}
-        # Books on both wishlists are listed in both sections.
-        own_items = [
-            item
-            for item in items
-            if merkliste_title_key(item["title"]) in own
-            or merkliste_title_key(item["title"]) not in second
-        ]
-        second_items = [item for item in items if merkliste_title_key(item["title"]) in second]
-    lines.extend(_format_status_sections(own_items, previous_books, rare_books))
-    if second_wishlist_titles is not None:
-        lines.extend(["", f"<b>{html.escape(second_wishlist_heading)}</b>"])
-        lines.extend(_format_status_sections(second_items, previous_books, rare_books))
-    if any(line.startswith("• ") and f"{RARE_MARKER} " in line for line in lines):
-        lines.extend(["", RARE_LEGEND])
-    for heading, titles in (
-        ("Neu auf der Merkliste", added_titles),
-        ("Von der Merkliste entfernt", removed_titles),
-        ("Bitte prüfen, nicht hinzugefügt", review_titles),
-    ):
-        # Several editions of one book: listed once.
-        unique = _unique([_with_origin(title, owners, second_owner) for title in titles or []])
-        if unique:
-            lines.extend(["", f"<b>{heading} ({len(unique)})</b>"])
-            lines.extend(f"• {html.escape(title)}" for title in unique)
-    if warnings:
-        lines.extend(["", "⚠️ <i>" + html.escape("; ".join(warnings)) + "</i>"])
-    return "\n".join(lines)
 
 
 CANDIDATE_SOURCE_LABELS = {
@@ -488,114 +274,4 @@ def format_loan_statistics(statistics: list[LoanStatistic], *, top: int | None =
             f" | {stat['days']} Tag(e), {stat['copies']} Ex. | {stat['last_day']}: {today}"
             f" | {strip_sort_markers(stat['title'])}"
         )
-    return "\n".join(lines)
-
-
-ORDERABLE_SUFFIX = " (bestellbar)"
-
-
-def _short_unique_titles(
-    titles: list[str],
-    owners: dict[str, frozenset[str]] | None = None,
-    second_owner: str | None = None,
-    orderable: list[str] | None = None,
-) -> list[str]:
-    """Short titles, each book once (several editions share one line), with the
-    owner of the second wishlist where `owners` says so. Books in `orderable` (free
-    only outside the Zentralbibliothek) get " (bestellbar)"."""
-    orderable_keys = {book_key_text(title) for title in orderable or []}
-    seen: dict[str, str] = {}
-    for title in titles:
-        key = book_key_text(title)
-        suffix = ORDERABLE_SUFFIX if key in orderable_keys else ""
-        label = origin_label((owners or {}).get(key), second_owner)
-        seen.setdefault(key, short_title(title) + suffix + label)
-    return list(seen.values())
-
-
-def _weekly_section(
-    heading: str,
-    titles: list[str],
-    owners: dict[str, frozenset[str]] | None = None,
-    second_owner: str | None = None,
-    orderable: list[str] | None = None,
-) -> list[str]:
-    unique = _short_unique_titles(titles, owners, second_owner, orderable)
-    if not unique:
-        return []
-    return [f"<i>{heading} ({len(unique)})</i>", *(f"• {html.escape(t)}" for t in unique)]
-
-
-def _short_date(date: str) -> str:
-    """'08.12.2026' -> '08.12.', like the daily loan reminder; other texts unchanged."""
-    return date[:6] if re.fullmatch(r"\d{2}\.\d{2}\.\d{4}", date) else date
-
-
-def format_weekly_report(report: WeeklyReport, *, second_owner: str | None = None) -> str:
-    """Telegram HTML message of the weekly summary; empty sections are left out.
-    Titles from the second wishlist name their owner (`second_owner`)."""
-    owners = report["owners"]
-    start = datetime.date.fromisoformat(report["start"])
-    end = datetime.date.fromisoformat(report["end"])
-    lines = [f"<b>📊 Wochenbericht {start.strftime('%d.%m.')}–{end.strftime('%d.%m.%Y')}</b>"]
-
-    merkliste = [
-        *_weekly_section("Neu auf der Merkliste", report["added_titles"], owners, second_owner),
-        *_weekly_section(
-            "Von der Merkliste entfernt", report["removed_titles"], owners, second_owner
-        ),
-    ]
-    new_books = report["new_wishlist_books"]
-    if new_books:
-        books = "neues Buch" if new_books == 1 else "neue Bücher"
-        merkliste.insert(0, f"• {new_books} {books} auf der Wunschliste")
-    lines += ["", "<b>Merkliste</b>", *(merkliste or ["– keine Änderungen –"])]
-
-    availability = [
-        *_weekly_section(
-            "Wieder ausleihbar oder bestellbar",
-            report["became_available"],
-            owners,
-            second_owner,
-            report["orderable_only"],
-        ),
-        *_weekly_section("Jetzt verliehen", report["became_unavailable"], owners, second_owner),
-    ]
-    lines += ["", "<b>Verfügbarkeit</b>", *(availability or ["– keine Änderungen –"])]
-
-    if report["rare_chances"]:
-        lines += ["", f"<b>{RARE_MARKER} Seltene Chancen der Woche</b>"]
-        lines += [
-            f"• {html.escape(t)}"
-            for t in _short_unique_titles(report["rare_chances"], owners, second_owner)
-        ]
-
-    if report["most_loaned"]:
-        lines += ["", "<b>Am häufigsten verliehen</b>"]
-        lines += [
-            f"{index}. {html.escape(short_title(stat['title']))} – {stat['loan_quota']:.0%}"
-            for index, stat in enumerate(report["most_loaned"], start=1)
-        ]
-
-    if report["loans"] is not None:
-        lines += ["", f"<b>Ausgeliehen ({len(report['loans'])})</b>"]
-        lines += [
-            f"• {html.escape(short_title(loan['title']))}"
-            + (f" – bis {_short_date(loan['due_date'])}" if loan["due_date"] else "")
-            for loan in report["loans"]
-        ] or ["– nichts –"]
-
-    runs = f"{report['runs']} Läufe"
-    if report["runs_with_warnings"]:
-        runs += f", {report['runs_with_warnings']} mit Warnungen"
-    lines += [
-        "",
-        "<b>Stand</b>",
-        f"• Wunschliste: {report['wishlist_books']} Bücher, "
-        f"{report['matched_books']} im Katalog gefunden",
-    ]
-    if report["open_isbns"]:
-        isbns = "ISBN" if report["open_isbns"] == 1 else "ISBNs"
-        lines.append(f"• Noch {report['open_isbns']} {isbns} zu suchen")
-    lines.append(f"• {runs} diese Woche")
     return "\n".join(lines)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import html
 import re
 from urllib.parse import parse_qs, urljoin, urlparse
@@ -44,6 +45,14 @@ def clean_text(text: str) -> str:
     # The OPAC escapes some texts twice ("Romane &amp;amp; Werke"), so entities
     # can survive the HTML parser; they are decoded here once more.
     return " ".join(html.unescape(text).split())
+
+
+def parse_german_date(text: str | None) -> datetime.date | None:
+    """'08.12.2026' as a date; None for an empty or unreadable text."""
+    try:
+        return datetime.datetime.strptime(text or "", "%d.%m.%Y").date()
+    except ValueError:
+        return None
 
 
 def extract_due_date(status_text: str) -> str | None:

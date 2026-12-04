@@ -202,7 +202,7 @@ flowchart LR
     PRIV --> TG["Telegram"]
 ```
 
-Shared ISBN normalization lives in `isbn.py`, title comparison in `titles.py`, progress output in `progress.py` and console, Markdown and Telegram formatting (including showing each book once) in `output.py`; SQLite schema/migrations and the `open_database()` context manager remain in `database.py`; `models.py` contains the typed structures passed between layers.
+Shared ISBN normalization lives in `isbn.py`, title comparison in `titles.py`, progress output in `progress.py` and console and Markdown formatting (including showing each book once) in `output.py`, the Telegram messages of the daily run in `telegram_messages.py`; SQLite schema/migrations and the `open_database()` context manager remain in `database.py`; `models.py` contains the typed structures passed between layers.
 
 See [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) for the detailed module map.
 

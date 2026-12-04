@@ -12,7 +12,7 @@ from collections.abc import Iterable
 
 from library_tracker.config import rare_chance_settings
 from library_tracker.models import DailyCopyStatus, Loan, LoanStatistic, WeeklyLoan, WeeklyReport
-from library_tracker.parsers.library import CENTRAL_BRANCH_KEYWORD
+from library_tracker.parsers.library import CENTRAL_BRANCH_KEYWORD, parse_german_date
 from library_tracker.repositories.availability import get_daily_copy_statuses
 from library_tracker.repositories.library_matches import get_wishlist_owners
 from library_tracker.repositories.status import get_database_status
@@ -27,6 +27,7 @@ from library_tracker.services.loan_statistics import (
     compute_loan_statistics,
     counts_for_loan_quota,
     rare_chance_books,
+    rows_per_book,
 )
 from library_tracker.titles import book_key_text
 
@@ -117,14 +118,9 @@ def most_loaned_books(
 
     All editions of a book count together, under the title seen first, so a book is
     listed once. Only books still observed this week, with at least a week of data."""
-    first_title: dict[str, str] = {}
-    by_book: list[DailyCopyStatus] = []
-    for row in rows:
-        title = first_title.setdefault(book_key_text(row["title"]), row["title"])
-        by_book.append({**row, "title": title})
     return [
         stat
-        for stat in compute_loan_statistics(by_book, min_days=WEEK_DAYS)
+        for stat in compute_loan_statistics(rows_per_book(rows), min_days=WEEK_DAYS)
         if stat["last_day"] >= since and stat["loan_quota"] > 0
     ][:count]
 
@@ -150,12 +146,11 @@ def rare_chances_of_week(
 
 
 def _weekly_loans(loans: list[Loan]) -> list[WeeklyLoan]:
+    """Loans by due date, loans without a readable one last."""
+
     def due(loan: Loan) -> tuple[int, str]:
-        try:
-            parsed = datetime.datetime.strptime(loan["due_date"] or "", "%d.%m.%Y").date()
-        except ValueError:
-            return (1, "")
-        return (0, parsed.isoformat())
+        parsed = parse_german_date(loan["due_date"])
+        return (1, "") if parsed is None else (0, parsed.isoformat())
 
     return [
         {"title": loan["title"], "due_date": loan["due_date"]} for loan in sorted(loans, key=due)

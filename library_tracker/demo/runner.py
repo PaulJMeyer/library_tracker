@@ -14,10 +14,10 @@ from library_tracker.database import open_database, use_database
 from library_tracker.demo.opac import DemoLibraryClient
 from library_tracker.demo.sample_data import BOOKS
 from library_tracker.models import ReadoListEntry, ReadoListType
-from library_tracker.output import format_telegram_message
 from library_tracker.repositories.metadata import save_dnb_lookup
 from library_tracker.repositories.reado import sync_reado_list
 from library_tracker.services.sync import SyncReport, run_library_steps
+from library_tracker.telegram_messages import format_telegram_message
 
 READO_BOOK_URL = "https://reado.app/de/book/{slug}/{isbn}"
 

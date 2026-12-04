@@ -197,7 +197,7 @@ def test_print_loans_console(
 def test_format_telegram_message_lists_only_available_and_orderable() -> None:
     import datetime
 
-    from library_tracker.output import format_telegram_message
+    from library_tracker.telegram_messages import format_telegram_message
 
     items = [
         make_item(
@@ -255,7 +255,7 @@ def test_format_telegram_message_lists_only_available_and_orderable() -> None:
 def test_format_telegram_message_marks_empty_sections() -> None:
     import datetime
 
-    from library_tracker.output import format_telegram_message
+    from library_tracker.telegram_messages import format_telegram_message
 
     message = format_telegram_message([], today=datetime.date(2026, 11, 24))
 
@@ -265,7 +265,7 @@ def test_format_telegram_message_marks_empty_sections() -> None:
 def test_format_telegram_message_puts_second_wishlist_in_own_section() -> None:
     import datetime
 
-    from library_tracker.output import format_telegram_message
+    from library_tracker.telegram_messages import format_telegram_message
 
     central = "10-Zentralbibliothek / 1.OG Romane A-Z"
     items = [
@@ -368,7 +368,7 @@ def test_format_match_report_summarizes_reasons() -> None:
 def test_format_telegram_message_lists_added_titles_and_warnings() -> None:
     import datetime
 
-    from library_tracker.output import format_telegram_message
+    from library_tracker.telegram_messages import format_telegram_message
 
     message = format_telegram_message(
         [],
@@ -386,7 +386,7 @@ def test_format_telegram_message_lists_added_titles_and_warnings() -> None:
 
 
 def test_format_telegram_item_shows_page_count() -> None:
-    from library_tracker.output import format_telegram_item
+    from library_tracker.telegram_messages import format_telegram_item
 
     item = {
         "title": "Nexus",
@@ -442,7 +442,7 @@ def test_merge_duplicate_items_keeps_different_volumes_apart() -> None:
 def test_format_telegram_message_lists_duplicate_editions_once() -> None:
     import datetime
 
-    from library_tracker.output import format_telegram_message
+    from library_tracker.telegram_messages import format_telegram_message
 
     items = [
         make_item(
@@ -505,7 +505,7 @@ def test_merge_duplicate_items_ignores_leading_article() -> None:
 def test_format_telegram_message_lists_added_editions_once() -> None:
     import datetime
 
-    from library_tracker.output import format_telegram_message
+    from library_tracker.telegram_messages import format_telegram_message
 
     message = format_telegram_message(
         [],
@@ -533,7 +533,7 @@ def _loan(title: str, due_date: str | None) -> Loan:
 def test_due_soon_loans_keeps_next_three_days_and_overdue() -> None:
     import datetime
 
-    from library_tracker.output import due_soon_loans
+    from library_tracker.telegram_messages import due_soon_loans
 
     loans = [
         _loan("Später", "06.12.2026"),
@@ -551,7 +551,7 @@ def test_due_soon_loans_keeps_next_three_days_and_overdue() -> None:
 def test_format_telegram_message_lists_due_loans_first() -> None:
     import datetime
 
-    from library_tracker.output import format_telegram_message
+    from library_tracker.telegram_messages import format_telegram_message
 
     loans = [
         _loan("In zwei Tagen", "04.12.2026"),
@@ -579,7 +579,7 @@ def test_format_telegram_message_lists_due_loans_first() -> None:
 def test_format_telegram_message_without_due_loans_has_no_reminder() -> None:
     import datetime
 
-    from library_tracker.output import format_telegram_message
+    from library_tracker.telegram_messages import format_telegram_message
 
     message = format_telegram_message(
         [], today=datetime.date(2026, 12, 2), loans=[_loan("Später", "20.12.2026")]
@@ -591,7 +591,7 @@ def test_format_telegram_message_without_due_loans_has_no_reminder() -> None:
 def test_format_telegram_message_sorts_by_pages_and_shortens_titles() -> None:
     import datetime
 
-    from library_tracker.output import format_telegram_message
+    from library_tracker.telegram_messages import format_telegram_message
 
     central = make_copy(
         "ausleihbar", None, status="ausleihbar", branch="10-Zentralbibliothek / 1.OG Romane"
@@ -619,7 +619,7 @@ def test_format_telegram_message_sorts_by_pages_and_shortens_titles() -> None:
 def test_format_telegram_message_marks_books_new_since_last_overview() -> None:
     import datetime
 
-    from library_tracker.output import format_telegram_message, overview_book_keys
+    from library_tracker.telegram_messages import format_telegram_message, overview_book_keys
 
     central = make_copy(
         "ausleihbar", None, status="ausleihbar", branch="10-Zentralbibliothek / 1.OG Romane"
@@ -651,7 +651,7 @@ def test_format_telegram_message_marks_books_new_since_last_overview() -> None:
 def test_format_telegram_message_marks_rare_chances_with_legend() -> None:
     import datetime
 
-    from library_tracker.output import format_telegram_message
+    from library_tracker.telegram_messages import format_telegram_message
 
     central = make_copy(
         "ausleihbar", None, status="ausleihbar", branch="10-Zentralbibliothek / 1.OG Romane"
@@ -676,7 +676,7 @@ def test_format_telegram_message_marks_rare_chances_with_legend() -> None:
 
 
 def test_origin_label_names_the_second_wishlist_owner() -> None:
-    from library_tracker.output import origin_label
+    from library_tracker.telegram_messages import origin_label
 
     own, second = frozenset({"wishlist"}), frozenset({"second_wishlist"})
     both = own | second
@@ -691,7 +691,7 @@ def test_origin_label_names_the_second_wishlist_owner() -> None:
 def test_format_telegram_message_shows_origin_of_changed_titles() -> None:
     import datetime
 
-    from library_tracker.output import format_telegram_message
+    from library_tracker.telegram_messages import format_telegram_message
 
     owners = {
         "zeitmaschine|": frozenset({"second_wishlist"}),
