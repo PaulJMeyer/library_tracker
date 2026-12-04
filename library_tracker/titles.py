@@ -53,3 +53,74 @@ def book_key_text(title: str) -> str:
     """`book_key` as one string, e.g. 'zeitmaschine|' or 'red rising teil|1'."""
     title_key, numbers = book_key(title)
     return f"{title_key}|{' '.join(numbers)}"
+
+
+# Subtitle words that say nothing about which book of a series it is.
+GENERIC_SUBTITLE_WORDS = frozenset(
+    {
+        "roman",
+        "romane",
+        "novel",
+        "a",
+        "an",
+        "the",
+        "ein",
+        "eine",
+        "der",
+        "die",
+        "das",
+        "und",
+        "and",
+        "of",
+        "thriller",
+        "krimi",
+        "kriminalroman",
+        "erzählung",
+        "erzählungen",
+        "novelle",
+        "geschichten",
+        "gedichte",
+        "ungekürzt",
+        "ungekürzte",
+        "ausgabe",
+        "taschenbuch",
+        "sonderausgabe",
+    }
+)
+TITLE_SEPARATOR = re.compile(r"\s[:\-–]\s|:")
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", strip_sort_markers(text).casefold())
+
+
+def _same_book_after_main_title(wanted: str, found: str) -> bool | None:
+    """Whether `wanted` names the same book as `found` after their common main title.
+
+    None when that cannot be told: different main titles (e.g. a translation),
+    no subtitle on one side, or only a generic subtitle ("Roman")."""
+    parts = TITLE_SEPARATOR.split(strip_sort_markers(found), maxsplit=1)
+    if len(parts) < 2:
+        return None
+    main = _words(parts[0])
+    found_rest = set(_words(parts[1])) - GENERIC_SUBTITLE_WORDS
+    wanted_words = _words(wanted)
+    if not main or wanted_words[: len(main)] != main:
+        return None
+    wanted_rest = set(wanted_words[len(main) :]) - GENERIC_SUBTITLE_WORDS
+    if not found_rest or not wanted_rest:
+        return None
+    return found_rest <= wanted_rest or wanted_rest <= found_rest
+
+
+def subtitle_conflict(wanted_titles: list[str], found: str) -> bool:
+    """True when `found` is another book of the same series as the wanted book.
+
+    Both start with the same main title (e.g. "Westwell"), but name different books
+    after it: "Westwell - hot & cold" is not "Westwell - Adam & Valerie".
+    `wanted_titles` are the known titles of the wanted book; they may also be loose
+    words such as a READO URL slug without the author ("westwell adam valerie").
+    One wanted title that names the same book is enough to rule out a conflict.
+    """
+    relations = [_same_book_after_main_title(wanted, found) for wanted in wanted_titles]
+    return False in relations and True not in relations

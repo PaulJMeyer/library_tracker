@@ -28,7 +28,8 @@ def forget_removals_of_wishlist_books(connection: sqlite3.Connection) -> None:
 
 
 def get_wishlist_merkliste_keys(connection: sqlite3.Connection) -> tuple[set[str], set[str]]:
-    """(catalog titles, copy numbers) of every found edition of the books on a wishlist.
+    """(catalog titles, copy numbers) of every found edition of the books on a wishlist,
+    except other books of the same series (status 'other_title').
 
     Merkliste entries with one of them are kept by the cleanup, even when a finished
     book (for example another edition of the same work) has the same title or record."""
@@ -38,9 +39,11 @@ def get_wishlist_merkliste_keys(connection: sqlite3.Connection) -> tuple[set[str
         f"""
         SELECT ce.catalog_title, ce.media_numbers FROM catalog_editions AS ce
         WHERE ce.reado_isbn IN ({ACTIVE_WISHLIST_ISBNS_SQL})
+          AND (ce.memorize_status IS NULL OR ce.memorize_status != 'other_title')
         UNION ALL
         SELECT lm.catalog_title, NULL FROM library_matches AS lm
         WHERE lm.reado_isbn IN ({ACTIVE_WISHLIST_ISBNS_SQL})
+          AND (lm.memorize_status IS NULL OR lm.memorize_status != 'other_title')
         """
     ):
         if title is not None:

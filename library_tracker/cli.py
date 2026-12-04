@@ -58,8 +58,7 @@ from library_tracker.services.library_matching import (
 from library_tracker.services.library_scrape import scrape_library
 from library_tracker.services.loan_statistics import get_loan_statistics, get_rare_chance_books
 from library_tracker.services.merkliste_cleanup import (
-    remove_ebooks_from_merkliste,
-    remove_finished_from_merkliste,
+    clean_up_merkliste,
 )
 from library_tracker.services.metadata import (
     link_googlebooks_titles,
@@ -363,9 +362,7 @@ def _run_merkliste_add() -> int:
 def _run_merkliste_cleanup() -> int:
     client = LibraryClient.login()
     entries = scrape_library(client)["entries"]
-    results = remove_ebooks_from_merkliste(entries, client) + remove_finished_from_merkliste(
-        [entry for entry in entries if not entry.get("ebook")], client
-    )
+    results = clean_up_merkliste(entries, client)
     for isbn13, title, status in results:
         print(f"{isbn13} | {title} | {status}")
     print(f"Removed from Merkliste: {sum(status == 'removed' for _, _, status in results)}")

@@ -1,6 +1,6 @@
 # Library Tracker Roadmap
 
-**Current milestone:** base version complete (November 2026), extended until 28 November 2026 by a second READO wishlist, all editions on the Merkliste, Telegram only on changes and a code cleanup; December 2026: loan statistics, `status`, ruff in CI, an offline demo mode, the ⭐ "seltene Chance" marker and a weekly Telegram summary; P1 complete and fine-tuned (4 December: e-book removal fixed).
+**Current milestone:** base version complete (November 2026), extended until 28 November 2026 by a second READO wishlist, all editions on the Merkliste, Telegram only on changes and a code cleanup; December 2026: loan statistics, `status`, ruff in CI, an offline demo mode, the ⭐ "seltene Chance" marker and a weekly Telegram summary; P1 complete and fine-tuned (4 December: e-book removal fixed, other books of a series no longer put on the Merkliste).
 The daily run in the private runner reads READO, matches wishlist books against the Bremen catalog, keeps the library Merkliste in sync and sends a Telegram overview.
 
 ## Done
@@ -30,6 +30,7 @@ The daily run in the private runner reads READO, matches wishlist books against 
 - [x] add found wishlist books to the Merkliste (only the free "in die Merkliste" link)
 - [x] all editions of a wishlist book that the catalog has go on the Merkliste (duplicates detected by copy number, all editions removed once the book is finished)
 - [x] single volumes of multi-volume alternative editions go to "Bitte prüfen" instead
+- [x] other books of the same series are no longer taken for the wishlist book: a DNB or Open Library title search for "Westwell - Adam & Valerie" also found "Westwell - hot & cold", "heavy & light" and "bright & dark" (same main title and author), which landed on the Merkliste; such editions get the status `other_title` and are not added, and entries library-tracker added that way are removed again (December 2026)
 - [x] remove books from the Merkliste once they are on a finished READO list (books still on a wishlist are kept, books back on a wishlist are added again)
 - [x] e-books are neither shown nor put on the Merkliste; e-book entries already there are removed
 - [x] Merkliste removals are checked: each entry is deleted from a freshly loaded Merkliste page in a new library session and only counts as removed when it is really gone (the OPAC answers ignored deletes with HTTP 200, so the same titles showed up as "removed" in every Telegram message); the delete names the entry by its own checkbox on the current page, and a removal that makes other entries vanish is reported
