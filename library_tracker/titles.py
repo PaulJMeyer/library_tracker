@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 
 SORT_MARKERS = ("¬", "\u0098", "\u009c")
 
 
 def strip_sort_markers(title: str) -> str:
-    """Remove the non-sorting markers catalogs put around leading articles."""
+    """Remove the non-sorting markers catalogs put around leading articles and compose
+    accents (the DNB sends "u" + combining diaeresis instead of "ü")."""
+    title = unicodedata.normalize("NFC", title)
     for marker in SORT_MARKERS:
         title = title.replace(marker, "")
     return " ".join(title.split())

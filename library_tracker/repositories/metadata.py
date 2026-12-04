@@ -16,6 +16,10 @@ ON_ACTIVE_WISHLIST = f"""
 """
 
 
+# Bump to look up books without a catalog hit again after the DNB edition search improved.
+DNB_SEARCH_VERSION = 2
+
+
 def get_unresolved_reado_isbns(connection: sqlite3.Connection) -> list[str]:
     return [
         str(row[0])
@@ -303,7 +307,10 @@ def save_title_link(
 def get_dnb_lookup_candidates(
     connection: sqlite3.Connection,
 ) -> list[tuple[str, str | None, list[str]]]:
-    """Active wishlist books not yet looked up in the DNB, with any known title/authors."""
+    """Active wishlist books not yet looked up in the DNB, with any known title/authors.
+
+    Books without a catalog edition (e-books aside) that were looked up with an older
+    edition search are looked up again once."""
     rows = connection.execute(
         f"""
         SELECT DISTINCT rlm.isbn13, COALESCE(ow.title, gbv.title), gbv.authors_json
@@ -315,7 +322,17 @@ def get_dnb_lookup_candidates(
         LEFT JOIN google_books_volumes AS gbv ON gbv.volume_id = gbr.volume_id
         WHERE rlm.list_type IN {WISHLIST_TYPES_SQL}
           AND rlm.is_active = 1
-          AND dl.isbn13 IS NULL
+          AND (
+              dl.isbn13 IS NULL
+              OR (
+                  dl.search_version < {DNB_SEARCH_VERSION}
+                  AND NOT EXISTS (
+                      SELECT 1 FROM catalog_editions AS ce
+                      WHERE ce.reado_isbn = rlm.isbn13
+                        AND (ce.memorize_status IS NULL OR ce.memorize_status != 'ebook')
+                  )
+              )
+          )
         ORDER BY rlm.isbn13
         """
     ).fetchall()
@@ -342,13 +359,16 @@ def save_dnb_lookup(
     with connection:
         connection.execute(
             """
-            INSERT INTO dnb_lookups (isbn13, status, title, authors_json, searched_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO dnb_lookups (
+                isbn13, status, title, authors_json, searched_at, search_version
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(isbn13) DO UPDATE SET
                 status = excluded.status,
                 title = excluded.title,
                 authors_json = excluded.authors_json,
-                searched_at = excluded.searched_at
+                searched_at = excluded.searched_at,
+                search_version = excluded.search_version
             """,
             (
                 isbn,
@@ -356,6 +376,7 @@ def save_dnb_lookup(
                 title,
                 json.dumps(authors, ensure_ascii=False),
                 searched_at,
+                DNB_SEARCH_VERSION,
             ),
         )
         connection.execute("DELETE FROM dnb_editions WHERE isbn13 = ?", (isbn,))

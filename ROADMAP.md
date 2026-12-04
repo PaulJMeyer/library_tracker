@@ -93,8 +93,10 @@ which of them the library actually has; only then decide how to find them
 automatically (e.g. a careful title/author search with "Bitte prüfen").
 
 - [x] list of all wishlist books (both wishlists, with owner) that are not on the Merkliste, grouped by reason (`missing-books`, Telegram `/fehlend`)
-- [ ] check the "not found" books by hand in the catalog
-- [ ] fix the causes found (e.g. title/author search)
+- [x] check the "not found" books by hand in the catalog (December 2026: only "Die Zeitmaschine" was there; others only as film, audio, e-book, other language or by another author)
+- [x] DNB title/author search reads all result pages, not only the first 50 records (the library's edition of "Die Zeitmaschine" was on a later page); books without a hit are looked up again once
+- [x] `missing-books` shows the German DNB title instead of the original title from Open Library, with composed accents
+- [ ] if further misses show up: careful title/author search in the catalog itself with "Bitte prüfen"
 
 ### P3 — Statistics and visuals
 

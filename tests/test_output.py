@@ -712,3 +712,11 @@ def test_format_telegram_message_shows_origin_of_changed_titles() -> None:
     assert "• Eigenes\n" in message
     assert "• Geteiltes Buch (du + Alex)" in message
     assert "• Unbekannt" in message
+
+
+def test_strip_sort_markers_composes_accents() -> None:
+    from library_tracker.titles import strip_sort_markers
+
+    assert strip_sort_markers("\u0098Die\u009c Zeitmaschine – Strümpel") == (
+        "Die Zeitmaschine – Strümpel"
+    )

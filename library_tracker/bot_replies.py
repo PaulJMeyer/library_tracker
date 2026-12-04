@@ -87,7 +87,9 @@ def format_missing_books(
             continue
         lines += ["", bold(f"{heading} ({len(books)}):")]
         for row in books:
-            author = f" – {', '.join(row['authors'][:2])}" if row["authors"] else ""
+            author = (
+                f" – {strip_sort_markers(', '.join(row['authors'][:2]))}" if row["authors"] else ""
+            )
             owner = origin_label(row["lists"], second_owner)
             lines.append(f"• {escape(row['title'] + author + owner)}")
             details = [f"ISBN {row['isbn13']}"]

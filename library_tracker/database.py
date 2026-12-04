@@ -128,6 +128,8 @@ CREATE TABLE IF NOT EXISTS dnb_lookups (
     title TEXT,
     authors_json TEXT NOT NULL,
     searched_at TEXT NOT NULL,
+    -- Version of the edition search (2 = all result pages, not only the first 50 records).
+    search_version INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (isbn13) REFERENCES reado_books(isbn13) ON DELETE CASCADE
 );
 
@@ -258,6 +260,7 @@ def initialize_database(connection: sqlite3.Connection) -> None:
         _migrate_library_matches_statuses(connection)
         _seed_catalog_editions(connection)
         _migrate_telegram_overview_books(connection)
+        _migrate_dnb_search_version(connection)
 
 
 def _get_table_columns(connection: sqlite3.Connection, table_name: str) -> set[str]:
@@ -287,6 +290,13 @@ def _migrate_library_matches_statuses(connection: sqlite3.Connection) -> None:
 def _migrate_telegram_overview_books(connection: sqlite3.Connection) -> None:
     if "books" not in _get_table_columns(connection, "telegram_overviews"):
         connection.execute("ALTER TABLE telegram_overviews ADD COLUMN books TEXT")
+
+
+def _migrate_dnb_search_version(connection: sqlite3.Connection) -> None:
+    if "search_version" not in _get_table_columns(connection, "dnb_lookups"):
+        connection.execute(
+            "ALTER TABLE dnb_lookups ADD COLUMN search_version INTEGER NOT NULL DEFAULT 1"
+        )
 
 
 def _seed_catalog_editions(connection: sqlite3.Connection) -> None:

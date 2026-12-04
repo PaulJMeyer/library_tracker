@@ -19,6 +19,9 @@ MARC_NS = "{http://www.loc.gov/MARC21/slim}"
 REQUEST_TIMEOUT = 30
 REQUEST_DELAY = 1.0
 MAX_RECORDS = 50
+# Title/author searches for classics return well over 50 records (newest first), so
+# older print editions only show up on later pages.
+MAX_TITLE_SEARCH_RECORDS = 300
 NON_PRINT_MARKERS = ("online", "computermedien", "e-book", "ebook", "audio", "hörbuch")
 
 
@@ -128,16 +131,22 @@ def parse_marc_record(record: ET.Element) -> DnbRecord | None:
 
 
 def parse_sru_response(xml_text: str) -> list[DnbRecord]:
+    return parse_sru_page(xml_text)[0]
+
+
+def parse_sru_page(xml_text: str) -> tuple[list[DnbRecord], int | None]:
+    """Records of one SRU result page and the position of the next page (None = last)."""
     try:
         root = ET.fromstring(xml_text)
     except ET.ParseError as exc:
         raise DnbError("DNB returned invalid XML.") from exc
+    next_position = root.findtext(f"{SRU_NS}nextRecordPosition")
     records: list[DnbRecord] = []
     for record_data in root.iter(f"{SRU_NS}recordData"):
         marc = record_data.find(f"{MARC_NS}record")
         if marc is not None and (parsed := parse_marc_record(marc)) is not None:
             records.append(parsed)
-    return records
+    return records, int(next_position) if next_position and next_position.isdigit() else None
 
 
 def _cql_phrase(text: str) -> str:
@@ -150,6 +159,18 @@ class DnbClient:
         self.session.headers.update({"User-Agent": "library-tracker/1.0"})
 
     def search(self, query: str) -> list[DnbRecord]:
+        return self._search_page(query, 1)[0]
+
+    def search_all(self, query: str, limit: int = MAX_TITLE_SEARCH_RECORDS) -> list[DnbRecord]:
+        """All records of a query, page by page, at most about `limit` records."""
+        records: list[DnbRecord] = []
+        start: int | None = 1
+        while start is not None and start <= limit:
+            page, start = self._search_page(query, start)
+            records.extend(page)
+        return records
+
+    def _search_page(self, query: str, start: int) -> tuple[list[DnbRecord], int | None]:
         time.sleep(REQUEST_DELAY)
         try:
             response = self.session.get(
@@ -160,13 +181,14 @@ class DnbClient:
                     "query": query,
                     "recordSchema": "MARC21-xml",
                     "maximumRecords": str(MAX_RECORDS),
+                    "startRecord": str(start),
                 },
                 timeout=REQUEST_TIMEOUT,
             )
             response.raise_for_status()
         except requests.RequestException as exc:
             raise DnbError(f"DNB request failed ({type(exc).__name__}).") from exc
-        return parse_sru_response(response.text)
+        return parse_sru_page(response.text)
 
     def lookup_isbn(self, isbn: str) -> DnbRecord | None:
         records = self.search(f"num={normalize_isbn(isbn)}")
@@ -180,7 +202,7 @@ class DnbClient:
         query = f"tit={_cql_phrase(normalized)} and per={_cql_phrase(surname(authors[0]))}"
         return [
             record
-            for record in self.search(query)
+            for record in self.search_all(query)
             if record.is_print
             and record.is_german
             and record.isbns

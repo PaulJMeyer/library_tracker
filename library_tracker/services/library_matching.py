@@ -116,6 +116,17 @@ def _title_from_reado_url(url: str | None) -> str:
     return match.group(1).replace("-", " ") if match else "?"
 
 
+def _display_title(state: dict[str, str | None]) -> str:
+    """Title of the READO edition: the DNB title first, because Open Library and Google
+    Books often name the work by its original (English) title."""
+    return (
+        state.get("dnb_title")
+        or state["ol_title"]
+        or state["gb_title"]
+        or _title_from_reado_url(state["reado_url"])
+    )
+
+
 def describe_metadata(state: dict[str, str | None]) -> tuple[str, str | None]:
     """Return (metadata source label, reason why no alternative editions exist)."""
     ol_status, ol_source = state["ol_status"], state["ol_source"]
@@ -377,12 +388,7 @@ def build_match_report() -> list[MatchReportRow]:
         rows.append(
             {
                 "isbn13": isbn,
-                "title": (
-                    state["ol_title"]
-                    or state["gb_title"]
-                    or state.get("dnb_title")
-                    or _title_from_reado_url(state["reado_url"])
-                ),
+                "title": _display_title(state),
                 "metadata": metadata,
                 "reason": reason,
                 "candidate_count": len(book_candidates),
@@ -451,12 +457,7 @@ def build_missing_report() -> tuple[list[MissingBookRow], int]:
         rows.append(
             {
                 "isbn13": isbn,
-                "title": strip_sort_markers(
-                    state["ol_title"]
-                    or state["gb_title"]
-                    or state.get("dnb_title")
-                    or _title_from_reado_url(state["reado_url"])
-                ),
+                "title": strip_sort_markers(_display_title(state)),
                 "authors": _authors(state),
                 "lists": lists.get(isbn, frozenset()),
                 "category": category,
