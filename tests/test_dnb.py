@@ -106,6 +106,19 @@ def test_find_german_print_editions_filters_results() -> None:
     assert session.get.call_args.kwargs["params"]["query"] == 'tit="beispielroman" and per="Muster"'
 
 
+def test_find_german_print_editions_skips_other_books_of_the_series() -> None:
+    client, _ = make_client(
+        sru(
+            marc_record(title="Westwell - hot &amp; cold", isbns=("978-3-499-62602-9",)),
+            marc_record(title="Westwell - Adam &amp; Valerie", isbns=("978-3-16-148410-0",)),
+        )
+    )
+    with patch("library_tracker.clients.dnb.time.sleep"):
+        records = client.find_german_print_editions("Westwell - Adam & Valerie", ["Erika Muster"])
+
+    assert [record.isbns for record in records] == [["9783161484100"]]
+
+
 def test_find_german_print_editions_needs_author() -> None:
     client, session = make_client()
     assert client.find_german_print_editions("Beispielroman", []) == []

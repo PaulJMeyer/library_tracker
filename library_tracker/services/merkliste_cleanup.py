@@ -1,5 +1,6 @@
 """Remove books from the library Merkliste once they are on a finished READO list,
-and e-books, which the overview does not show."""
+e-books, which the overview does not show, and other books of a series that a title
+search wrongly took for the wishlist book."""
 
 from __future__ import annotations
 
@@ -11,12 +12,14 @@ from library_tracker.database import open_database
 from library_tracker.models import MerklisteEntry
 from library_tracker.parsers.library import parse_single_hit
 from library_tracker.progress import log
+from library_tracker.repositories.library_matches import save_edition_memorize_result
 from library_tracker.repositories.merkliste_removals import (
     forget_removals_of_wishlist_books,
     get_finished_books_to_check,
     get_wishlist_merkliste_keys,
     save_removal_result,
 )
+from library_tracker.services.library_matching import find_other_books
 from library_tracker.titles import merkliste_title_key, strip_sort_markers
 
 # Books without a stored catalog title need one catalog search each, so the first
@@ -60,6 +63,71 @@ def remove_ebooks_from_merkliste(
             progress(f"  Entfernen-Fehler bei {entry['title']}: {exc}")
             removed = False
         results.append(("", entry["title"], "removed" if removed else "failed"))
+    return results
+
+
+def remove_other_books_from_merkliste(
+    entries: list[MerklisteEntry],
+    client: LibraryClient,
+    *,
+    progress: Callable[[str], None] = log,
+) -> list[tuple[str, str, str]]:
+    """Stored editions that are another book of the same series get the status
+    'other_title'; the ones library-tracker put on the Merkliste are removed again
+    (matched by copy number, or by title without copy numbers), unless another
+    edition of a wishlist book is the same catalog record.
+
+    An edition whose entry could not be removed keeps its status and is retried by
+    the next run. Returns [(reado_isbn, title, status)] with status removed/failed,
+    one row per Merkliste entry."""
+    results: list[tuple[str, str, str]] = []
+    with open_database() as connection:
+        other_books = find_other_books(connection)
+        if not other_books:
+            return results
+        for reado_isbn, isbn, title, _, _ in other_books:
+            progress(f"  Anderes Buch der Reihe, nicht {reado_isbn}: {title}")
+            save_edition_memorize_result(
+                connection,
+                reado_isbn,
+                isbn,
+                "other_title",
+                None,
+                [],
+                datetime.now(UTC).isoformat(timespec="seconds"),
+            )
+        wanted_titles, wanted_media = get_wishlist_merkliste_keys(connection)
+        wanted = {merkliste_title_key(title) for title in wanted_titles}
+        for reado_isbn, isbn, title, media_numbers, status in other_books:
+            if status != "added":
+                continue  # not put there by library-tracker
+            keys = {merkliste_title_key(title)} if not media_numbers else set()
+            matching = [
+                entry
+                for entry in entries
+                if _matches(entry, keys, set(media_numbers))
+                and not _matches(entry, wanted, wanted_media)
+            ]
+            for entry in matching:
+                try:
+                    removed = client.remove_entries([entry["uuid"]])
+                except LibraryClientError as exc:
+                    progress(f"  Entfernen-Fehler bei {entry['title']}: {exc}")
+                    removed = False
+                if not removed:
+                    progress(f"  Löschen ignoriert, Eintrag noch da: {entry['title']}")
+                    # Retried by the next run.
+                    save_edition_memorize_result(
+                        connection,
+                        reado_isbn,
+                        isbn,
+                        "added",
+                        None,
+                        [],
+                        datetime.now(UTC).isoformat(timespec="seconds"),
+                    )
+                results.append((reado_isbn, entry["title"], "removed" if removed else "failed"))
+            entries = [entry for entry in entries if entry not in matching]
     return results
 
 
@@ -123,3 +191,16 @@ def remove_finished_from_merkliste(
             else:
                 results.append((isbn13, title or isbn13, status))
         return results
+
+
+def clean_up_merkliste(
+    entries: list[MerklisteEntry], client: LibraryClient
+) -> list[tuple[str, str, str]]:
+    """E-books first, then other books of a series that were taken for a wishlist book,
+    then books on a finished READO list."""
+    ebooks = remove_ebooks_from_merkliste(entries, client)
+    others = [entry for entry in entries if not entry.get("ebook")]
+    wrong = remove_other_books_from_merkliste(others, client)
+    removed = {title for _, title, status in wrong if status == "removed"}
+    others = [entry for entry in others if entry["title"] not in removed]
+    return ebooks + wrong + remove_finished_from_merkliste(others, client)

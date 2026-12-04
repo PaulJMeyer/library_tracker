@@ -11,7 +11,7 @@ import requests
 
 from library_tracker.clients.openlibrary import authors_match, surname, titles_match
 from library_tracker.isbn import isbn10_to_isbn13, normalize_isbn
-from library_tracker.titles import normalize_title, strip_sort_markers
+from library_tracker.titles import normalize_title, strip_sort_markers, subtitle_conflict
 
 DNB_SRU_URL = "https://services.dnb.de/sru/dnb"
 SRU_NS = "{http://www.loc.gov/zing/srw/}"
@@ -173,7 +173,10 @@ class DnbClient:
         return records[0] if records else None
 
     def find_german_print_editions(self, title: str, authors: list[str]) -> list[DnbRecord]:
-        """German print editions with a matching title and author."""
+        """German print editions with a matching title and author.
+
+        Other books of the same series ("Westwell - hot & cold" for
+        "Westwell - Adam & Valerie") share the main title and are skipped."""
         normalized = normalize_title(title)
         if not normalized or not authors:
             return []
@@ -185,5 +188,6 @@ class DnbClient:
             and record.is_german
             and record.isbns
             and titles_match(title, record.title)
+            and not subtitle_conflict([title], record.title)
             and authors_match(authors, record.authors)
         ]

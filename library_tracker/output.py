@@ -169,6 +169,7 @@ MEMORIZE_STATUS_LABELS = {
     "failed": "Hinzufügen fehlgeschlagen, wird erneut versucht",
     "needs_review": "nicht hinzugefügt: Einzelband einer mehrbändigen Ausgabe, bitte prüfen",
     "ebook": "nicht hinzugefügt: nur als E-Book (Online-Zweigstelle)",
+    "other_title": "nicht hinzugefügt: anderes Buch derselben Reihe (Titelsuche)",
 }
 
 
