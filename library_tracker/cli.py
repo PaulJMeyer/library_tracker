@@ -29,9 +29,6 @@ from library_tracker.output import (
     format_history_line,
     format_loan_statistics,
     format_match_report,
-    format_telegram_message,
-    format_weekly_report,
-    overview_book_keys,
     print_scrape_result,
 )
 from library_tracker.repositories.availability import get_copy_history
@@ -71,6 +68,11 @@ from library_tracker.services.weekly_report import (
     build_weekly_report,
     report_week,
     weekly_report_due,
+)
+from library_tracker.telegram_messages import (
+    format_telegram_message,
+    format_weekly_report,
+    overview_book_keys,
 )
 
 

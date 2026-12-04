@@ -11,7 +11,6 @@ from library_tracker.cli import main
 from library_tracker.clients.telegram import TelegramClient
 from library_tracker.database import get_connection
 from library_tracker.models import Item
-from library_tracker.output import format_telegram_message
 from library_tracker.repositories.telegram_overviews import (
     get_last_books,
     get_last_fingerprint,
@@ -19,6 +18,7 @@ from library_tracker.repositories.telegram_overviews import (
     save_fingerprint,
 )
 from library_tracker.services.sync import SyncReport
+from library_tracker.telegram_messages import format_telegram_message
 
 
 @pytest.fixture(autouse=True)

@@ -11,7 +11,6 @@ from library_tracker.cli import main
 from library_tracker.clients.telegram import TelegramClient
 from library_tracker.database import get_connection
 from library_tracker.models import Copy, DailyCopyStatus, Item, Loan
-from library_tracker.output import format_weekly_report
 from library_tracker.repositories.availability import persist_items
 from library_tracker.repositories.status import finish_sync_run, start_sync_run
 from library_tracker.repositories.weekly_reports import get_last_report, save_report_week
@@ -24,6 +23,7 @@ from library_tracker.services.weekly_report import (
     report_week,
     weekly_report_due,
 )
+from library_tracker.telegram_messages import format_weekly_report
 
 CENTRAL = "10-Zentralbibliothek / 1.OG Romane"
 SUNDAY = datetime.date(2026, 12, 6)

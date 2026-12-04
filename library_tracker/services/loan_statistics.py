@@ -86,6 +86,17 @@ def get_loan_statistics(*, min_days: int = 1) -> list[LoanStatistic]:
     return compute_loan_statistics(rows, min_days=min_days)
 
 
+def rows_per_book(rows: Iterable[DailyCopyStatus]) -> list[DailyCopyStatus]:
+    """The rows with each title replaced by the first title seen for the same book
+    (`book_key_text`), so all editions of a book count together in
+    `compute_loan_statistics`, like in the Telegram overview."""
+    first_title: dict[str, str] = {}
+    return [
+        {**row, "title": first_title.setdefault(book_key_text(row["title"]), row["title"])}
+        for row in rows
+    ]
+
+
 def rare_chance_books(
     rows: Iterable[DailyCopyStatus],
     today: datetime.date,
@@ -101,13 +112,9 @@ def rare_chance_books(
     least that long ago), so new books are not marked after a few unlucky days.
     All editions of a book are counted together, like in the Telegram overview."""
     first_allowed = (today - datetime.timedelta(days=min_days)).isoformat()
-    by_book: list[DailyCopyStatus] = [
-        {**row, "title": book_key_text(row["title"])}
-        for row in rows
-        if row["day"] < today.isoformat()
-    ]
+    by_book = rows_per_book(row for row in rows if row["day"] < today.isoformat())
     return {
-        stat["title"]
+        book_key_text(stat["title"])
         for stat in compute_loan_statistics(by_book)
         if stat["first_day"] <= first_allowed and stat["unavailable_quota"] >= min_unavailable_quota
     }

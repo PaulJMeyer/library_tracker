@@ -103,6 +103,7 @@ automatically (e.g. a careful title/author search with "Bitte prüfen").
 - [x] treat a READO list that is really empty differently from a list that failed to load (one warning when a list suddenly loses all its books)
 - [x] `status` command with database statistics (books, matches, open ISBNs, last run; runs are logged in `sync_runs`)
 - [x] code cleanup after the November merges: `open_database()`, one progress logger, title helpers in `titles.py`, shared wishlist SQL
+- [x] refactor after P1 (no behaviour change): Telegram messages moved from `output.py` to `telegram_messages.py` with one helper per section, shared `parse_german_date()` for due dates, `rows_per_book()` for counting all editions of a book together
 - [ ] structured logging for the scheduled run
 - [x] `ruff` for formatting and linting in CI
 

@@ -17,6 +17,7 @@ library_tracker/
 │   ├── models.py
 │   ├── output.py
 │   ├── progress.py
+│   ├── telegram_messages.py
 │   ├── titles.py
 │   ├── clients/
 │   │   ├── __init__.py
@@ -122,7 +123,7 @@ clients/     repositories/
   ↓              ↓
 parsers/        SQLite
 
-shared: config.py, isbn.py, models.py, database.py, output.py, bot_replies.py, progress.py, titles.py
+shared: config.py, isbn.py, models.py, database.py, output.py, telegram_messages.py, bot_replies.py, progress.py, titles.py
 
 demo/ uses services/ with an offline library client instead of clients/library.py
 ```
@@ -155,12 +156,16 @@ Formatting only, no network or database access:
 
 - console and Markdown output of the library scrape
 - `merge_duplicate_items()`: shows each book once when several editions are on the Merkliste (same title key and same numbers such as "Band 2", so series volumes stay separate)
-- `format_telegram_message()`: one line per book (`short_title()` without subtitle, page count), sorted by page count with books without a count last; books whose `overview_book_key()` (status + title key) is missing from the last sent overview get 🆕, books in `rare_books` get ⭐ plus a legend line
+- `format_match_report()` for `match-report`, `format_database_status()` for `status`, `format_loan_statistics()` for `loan-stats`
+
+### `telegram_messages.py`
+
+Formatting only: the Telegram HTML messages of the daily run.
+
+- `format_telegram_message()`: overview with the loan reminder, "Ausleihbar", "Bestellbar", added/removed titles, "Bitte prüfen", warnings and the optional second-wishlist section (`_split_by_wishlist()`); one line per book (`short_title()` without subtitle, page count), sorted by page count with books without a count last; books whose `overview_book_key()` (status + title key) is missing from the last sent overview get 🆕, books in `rare_books` get ⭐ plus a legend line
 - `due_soon_loans()` / `format_loan_reminders()`: loans due within 3 days (overdue included), shown first as "Bald zurückgeben" with a daily countdown ("fällig morgen", "in 2 Tagen")
-- `format_telegram_message()`: HTML overview with the loan reminder, "Ausleihbar", "Bestellbar" (both with page counts), added/removed titles, "Bitte prüfen", warnings and the optional second-wishlist section
 - `origin_label()`: whose wishlist a book comes from (" (Name)", " (du + Name)", nothing for own books), shown for added, removed and review titles and in the weekly summary
-- `format_weekly_report()`: the weekly summary as Telegram HTML, empty sections left out
-- `format_match_report()` for `match-report`
+- `format_weekly_report()`: the weekly summary, one helper per section, empty sections left out
 
 ### `bot_replies.py`
 
@@ -397,11 +402,11 @@ Removes e-book-only entries (online branch) from the Merkliste, and books that a
 
 ### `services/loan_statistics.py`
 
-Computes the loan quota per Merkliste title from the daily copy statuses (`loan-stats`): share of copy-days loaned or ordered, share of days without any free copy, observed days/copies and whether a copy was free on the last observed day. Only lendable copies with a known status count (same location rules as "bestellbar"). Sorted highest quota first; used by `/top N`. `rare_chance_books()` picks the books for the ⭐ "seltene Chance" marker: all editions of a book counted together, only days before today, first observed day at least `RARE_CHANCE_MIN_DAYS` ago and no free copy on at least `RARE_CHANCE_MIN_QUOTA` of the days. `sync --telegram` calls it through `get_rare_chance_books()`; if it fails, the overview is sent without stars.
+Computes the loan quota per Merkliste title from the daily copy statuses (`loan-stats`): share of copy-days loaned or ordered, share of days without any free copy, observed days/copies and whether a copy was free on the last observed day. Only lendable copies with a known status count (same location rules as "bestellbar"). Sorted highest quota first; used by `/top N`. `rows_per_book()` counts all editions of a book together (used by `rare_chance_books()` and the weekly "most loaned" list). `rare_chance_books()` picks the books for the ⭐ "seltene Chance" marker: all editions of a book counted together, only days before today, first observed day at least `RARE_CHANCE_MIN_DAYS` ago and no free copy on at least `RARE_CHANCE_MIN_QUOTA` of the days. `sync --telegram` calls it through `get_rare_chance_books()`; if it fails, the overview is sent without stars.
 
 ### `services/weekly_report.py`
 
-Builds the weekly summary (`WeeklyReport`) of the 7 days ending today from the database only: Merkliste changes, books that became free or loaned (state today compared with the last day before the week; books new this week or no longer on the Merkliste are left out), ⭐ chances that were free on a day of the week (books free only outside the Zentralbibliothek listed in `orderable_only`, shown as "(bestellbar)"), the three most loaned books (`most_loaned_books`: all editions together, quota over all observed days), current loans (when the daily run passes them) and status counts. `weekly_report_due()` decides whether the daily run sends it: on the report weekday (`WEEKLY_REPORT_WEEKDAY`, default Sunday), the first one on the next run, a missed one on the next run, at most one a day. `output.format_weekly_report()` turns it into the Telegram message; `sync --telegram` sends it after the overview and only logs a failure.
+Builds the weekly summary (`WeeklyReport`) of the 7 days ending today from the database only: Merkliste changes, books that became free or loaned (state today compared with the last day before the week; books new this week or no longer on the Merkliste are left out), ⭐ chances that were free on a day of the week (books free only outside the Zentralbibliothek listed in `orderable_only`, shown as "(bestellbar)"), the three most loaned books (`most_loaned_books`: all editions together, quota over all observed days), current loans (when the daily run passes them) and status counts. `weekly_report_due()` decides whether the daily run sends it: on the report weekday (`WEEKLY_REPORT_WEEKDAY`, default Sunday), the first one on the next run, a missed one on the next run, at most one a day. `telegram_messages.format_weekly_report()` turns it into the Telegram message; `sync --telegram` sends it after the overview and only logs a failure.
 
 ### `services/sync.py`
 
