@@ -241,6 +241,22 @@ def _hit_copies(
     return copies, html
 
 
+def _printed_hit(client: LibraryClient, hits: list[str]) -> tuple[list[Copy], str, str]:
+    """(copies, hit page html, page url) of the first hit that is not e-book only.
+
+    One ISBN can find several catalog records, for example a print edition and an
+    e-book that lists the print ISBN as well. The e-book must never be put on the
+    Merkliste, so the print record is used; only when every hit is an e-book, the
+    last one is returned (and then reported as 'ebook'). The returned hit is the one
+    opened last, so its 'in die Merkliste' link belongs to it."""
+    for hit in hits:
+        html, page_url = client.get_page(hit)
+        copies, html = _hit_copies(client, hit, html, page_url)
+        if not is_ebook_only(copies):
+            break
+    return copies, html, page_url
+
+
 def _editions_to_memorize(connection: sqlite3.Connection) -> Iterator[tuple[str, str]]:
     """Every edition to put on the Merkliste, each once per run.
 
@@ -291,8 +307,7 @@ def add_matches_to_merkliste(
                 if not hits:
                     status = "failed"
                 else:
-                    html, page_url = client.get_page(hits[0])
-                    copies, html = _hit_copies(client, hits[0], html, page_url)
+                    copies, html, page_url = _printed_hit(client, hits)
                     media_numbers = [copy["media_number"] for copy in copies]
                     raw_title, memorize_url = parse_single_hit(html, page_url)
                     title = strip_sort_markers(raw_title)

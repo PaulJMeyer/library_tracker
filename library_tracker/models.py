@@ -229,6 +229,8 @@ class WeeklyReport(TypedDict):
     # Books with a free copy at the end of the week but not at its start, and back.
     became_available: list[str]
     became_unavailable: list[str]
+    # Those of `became_available` that are only free outside the Zentralbibliothek.
+    orderable_only: list[str]
     most_loaned: list[LoanStatistic]
     # Usually unavailable books ("seltene Chance") that were free on a day of the week.
     rare_chances: list[str]

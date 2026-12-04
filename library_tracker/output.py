@@ -491,18 +491,25 @@ def format_loan_statistics(statistics: list[LoanStatistic], *, top: int | None =
     return "\n".join(lines)
 
 
+ORDERABLE_SUFFIX = " (bestellbar)"
+
+
 def _short_unique_titles(
     titles: list[str],
     owners: dict[str, frozenset[str]] | None = None,
     second_owner: str | None = None,
+    orderable: list[str] | None = None,
 ) -> list[str]:
     """Short titles, each book once (several editions share one line), with the
-    owner of the second wishlist where `owners` says so."""
+    owner of the second wishlist where `owners` says so. Books in `orderable` (free
+    only outside the Zentralbibliothek) get " (bestellbar)"."""
+    orderable_keys = {book_key_text(title) for title in orderable or []}
     seen: dict[str, str] = {}
     for title in titles:
         key = book_key_text(title)
+        suffix = ORDERABLE_SUFFIX if key in orderable_keys else ""
         label = origin_label((owners or {}).get(key), second_owner)
-        seen.setdefault(key, short_title(title) + label)
+        seen.setdefault(key, short_title(title) + suffix + label)
     return list(seen.values())
 
 
@@ -511,11 +518,17 @@ def _weekly_section(
     titles: list[str],
     owners: dict[str, frozenset[str]] | None = None,
     second_owner: str | None = None,
+    orderable: list[str] | None = None,
 ) -> list[str]:
-    unique = _short_unique_titles(titles, owners, second_owner)
+    unique = _short_unique_titles(titles, owners, second_owner, orderable)
     if not unique:
         return []
     return [f"<i>{heading} ({len(unique)})</i>", *(f"• {html.escape(t)}" for t in unique)]
+
+
+def _short_date(date: str) -> str:
+    """'08.12.2026' -> '08.12.', like the daily loan reminder; other texts unchanged."""
+    return date[:6] if re.fullmatch(r"\d{2}\.\d{2}\.\d{4}", date) else date
 
 
 def format_weekly_report(report: WeeklyReport, *, second_owner: str | None = None) -> str:
@@ -534,12 +547,17 @@ def format_weekly_report(report: WeeklyReport, *, second_owner: str | None = Non
     ]
     new_books = report["new_wishlist_books"]
     if new_books:
-        merkliste.insert(0, f"• {new_books} neue(s) Buch/Bücher auf der Wunschliste")
+        books = "neues Buch" if new_books == 1 else "neue Bücher"
+        merkliste.insert(0, f"• {new_books} {books} auf der Wunschliste")
     lines += ["", "<b>Merkliste</b>", *(merkliste or ["– keine Änderungen –"])]
 
     availability = [
         *_weekly_section(
-            "Wieder ausleihbar oder bestellbar", report["became_available"], owners, second_owner
+            "Wieder ausleihbar oder bestellbar",
+            report["became_available"],
+            owners,
+            second_owner,
+            report["orderable_only"],
         ),
         *_weekly_section("Jetzt verliehen", report["became_unavailable"], owners, second_owner),
     ]
@@ -563,7 +581,7 @@ def format_weekly_report(report: WeeklyReport, *, second_owner: str | None = Non
         lines += ["", f"<b>Ausgeliehen ({len(report['loans'])})</b>"]
         lines += [
             f"• {html.escape(short_title(loan['title']))}"
-            + (f" – bis {loan['due_date']}" if loan["due_date"] else "")
+            + (f" – bis {_short_date(loan['due_date'])}" if loan["due_date"] else "")
             for loan in report["loans"]
         ] or ["– nichts –"]
 
@@ -575,7 +593,9 @@ def format_weekly_report(report: WeeklyReport, *, second_owner: str | None = Non
         "<b>Stand</b>",
         f"• Wunschliste: {report['wishlist_books']} Bücher, "
         f"{report['matched_books']} im Katalog gefunden",
-        f"• Noch {report['open_isbns']} ISBNs zu suchen",
-        f"• {runs} diese Woche",
     ]
+    if report["open_isbns"]:
+        isbns = "ISBN" if report["open_isbns"] == 1 else "ISBNs"
+        lines.append(f"• Noch {report['open_isbns']} {isbns} zu suchen")
+    lines.append(f"• {runs} diese Woche")
     return "\n".join(lines)

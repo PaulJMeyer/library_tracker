@@ -145,7 +145,12 @@ def test_remove_entries_deletes_from_the_current_page_and_checks_the_result() ->
         assert client.remove_entries(["a", "b"]) is True
     # One new session per delete and one for the check.
     assert login.call_count == 3
-    deletes = [call.kwargs["params"] for call in get.call_args_list]
+    calls = get.call_args_list
+    deletes = [call.kwargs["params"] for call in calls if call.kwargs.get("params")]
+    # The OPAC only deletes from the page shown last, so each entry's page is opened
+    # right before its delete.
+    opened = [call.args[1] for call in calls if not call.kwargs.get("params")]
+    assert [url.rsplit("curPos=", 1)[1] for url in opened] == ["1", "1"]
     # Each entry is named by its own checkbox field on the page it is on now.
     assert [d["curPos"] for d in deletes] == ["1", "1"]
     assert deletes[0]["selectedMemListentries[0]"] == "a"
@@ -260,3 +265,18 @@ def test_catalog_search_logs_in_again_after_failure() -> None:
 
     assert client.cs_id == "new-csid"
     assert get.call_args.kwargs["params"]["CSId"] == "new-csid"
+
+
+def test_remove_entries_opens_the_page_of_an_entry_further_down() -> None:
+    client = LibraryClient(Mock(spec=requests.Session), "csid")
+    before = [_memorize_page("1", ["x"]), _memorize_page("11", ["a"])]
+    after = [_memorize_page("1", ["x"])]
+    with (
+        patch.object(client, "get_all_memorize_pages", side_effect=[before, after]),
+        patch("library_tracker.clients.library._get", return_value=response()) as get,
+        patch.object(LibraryClient, "login", side_effect=_fresh_clients),
+    ):
+        assert client.remove_entries(["a"]) is True
+    first, delete = get.call_args_list
+    assert first.args[1].endswith("memorizelist.do?methodToCall=pos&curPos=11")
+    assert delete.kwargs["params"]["curPos"] == "11"

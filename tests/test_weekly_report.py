@@ -19,6 +19,8 @@ from library_tracker.services.sync import SyncReport
 from library_tracker.services.weekly_report import (
     availability_changes,
     build_weekly_report,
+    most_loaned_books,
+    orderable_only,
     report_week,
     weekly_report_due,
 )
@@ -88,6 +90,30 @@ def test_availability_changes_compare_today_with_the_week_before() -> None:
     ]
 
     assert availability_changes(rows, start, SUNDAY) == (["Wieder da"], ["Jetzt weg"])
+
+
+def test_orderable_only_means_no_free_copy_in_the_central_library() -> None:
+    elsewhere: DailyCopyStatus = {
+        **row("Nur Zweigstelle", SUNDAY, "ausleihbar"),
+        "branch": "21-Vahr / Romane",
+    }
+    rows = [row("Zentral", SUNDAY, "ausleihbar"), elsewhere]
+    assert orderable_only(rows, ["Zentral", "Nur Zweigstelle"], SUNDAY) == ["Nur Zweigstelle"]
+
+
+def test_most_loaned_counts_all_editions_of_a_book_together() -> None:
+    editions: list[DailyCopyStatus] = []
+    for title in ("Babel : Roman", "Babel"):
+        for offset in range(10):
+            copy = row(title, days_ago(offset), "entliehen")
+            copy["media_number"] = title + str(offset % 2)
+            editions.append(copy)
+    rows = editions + [
+        row("Anderes", days_ago(offset), "ausleihbar" if offset else "entliehen")
+        for offset in range(10)
+    ]
+    stats = most_loaned_books(rows, days_ago(6).isoformat())
+    assert [stat["title"] for stat in stats] == ["Babel : Roman", "Anderes"]
 
 
 def _seed(connection: sqlite3.Connection) -> None:
@@ -182,13 +208,15 @@ def test_weekly_report_content(connection: sqlite3.Connection) -> None:
     message = format_weekly_report(report, second_owner="Alex")
     assert "• Frisch (Alex)" in message
     assert message.startswith("<b>📊 Wochenbericht 30.11.–06.12.2026</b>")
-    assert "• 1 neue(s) Buch/Bücher auf der Wunschliste" in message
+    assert "• 1 neues Buch auf der Wunschliste" in message
     assert "<i>Neu auf der Merkliste (1)</i>\n• Frisch (Alex)" in message
     assert "<i>Wieder ausleihbar oder bestellbar (2)</i>" in message
+    assert "(bestellbar)" not in message  # both free in the Zentralbibliothek
     assert "• Die Zeitmaschine" in message
     assert "⭐ Seltene Chancen der Woche" in message
     assert "1. Wieder da – 97%" in message
-    assert "• Bald fällig – bis 08.12.2026" in message
+    assert "• Bald fällig – bis 08.12." in message
+    assert "• Noch 1 ISBN zu suchen" in message
     assert "• 2 Läufe, 1 mit Warnungen diese Woche" in message
 
 
@@ -197,6 +225,7 @@ def test_weekly_report_without_changes(connection: sqlite3.Connection) -> None:
     assert message.count("– keine Änderungen –") == 2
     assert "Ausgeliehen" not in message  # loans unknown without the library account
     assert "Seltene Chancen" not in message
+    assert "zu suchen" not in message  # no open ISBNs
 
 
 def test_report_week_is_stored_per_chat(connection: sqlite3.Connection) -> None:

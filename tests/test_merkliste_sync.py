@@ -413,6 +413,30 @@ def test_ebook_only_hits_are_not_added(db: Path) -> None:
     assert add_matches_to_merkliste([], client, progress=lambda _: None) == []
 
 
+def test_print_hit_is_preferred_when_an_isbn_also_finds_an_ebook(db: Path) -> None:
+    from library_tracker.repositories.library_matches import save_library_match
+    from library_tracker.services.library_matching import add_matches_to_merkliste
+
+    connection = get_connection(db)
+    save_library_match(connection, "9781111111111", "9783000000001", "dnb", "now")
+    connection.close()
+    print_hit = SINGLE_HIT + _copies_html("P1")
+    ebook_hit = print_hit.replace("P1", "E1").replace(
+        "10-Zentralbibliothek", "80-Online-Zweigstelle"
+    )
+    pages = {"https://opac/ebook": ebook_hit, "https://opac/print": print_hit}
+    client = Mock(spec=LibraryClient)
+    client.search_catalog_by_isbn.return_value = ["https://opac/ebook", "https://opac/print"]
+    client.get_page.side_effect = lambda url: (pages[url], BASE)
+
+    results = add_matches_to_merkliste([], client, progress=lambda _: None)
+
+    assert results == [("9781111111111", "Der Adept des Assassinen", "added")]
+    client.add_to_memorize_list.assert_called_once()
+    # The print record was opened last, so the Merkliste link belongs to it.
+    assert client.get_page.call_args.args[0] == "https://opac/print"
+
+
 def test_old_catalog_editions_table_gets_the_ebook_status(tmp_path: Path) -> None:
     connection = get_connection(tmp_path / "old.sqlite")
     initialize_database(connection)

@@ -110,6 +110,15 @@ def test_parse_catalog_hits() -> None:
         len(parse_catalog_hit_urls(html, "https://opac.stabi-hb.de/webOPACClient/search.do")) == 2
     )
 
+    # All hits of one list share the search identifier; the position tells them apart.
+    same_search = """
+    <a href="singleHit.do?methodToCall=showHit&curPos=1&identifier=-1_FT_9">A</a>
+    <a href="singleHit.do?methodToCall=showHit&curPos=1&identifier=-1_FT_9">A again</a>
+    <a href="singleHit.do?methodToCall=showHit&curPos=2&identifier=-1_FT_9">B</a>
+    """
+    hits = parse_catalog_hit_urls(same_search, "https://opac.stabi-hb.de/webOPACClient/search.do")
+    assert [hit.split("curPos=")[1][0] for hit in hits] == ["1", "2"]
+
     single_html = """
     <a href="/webOPACClient/singleHit.do?methodToCall=activateTab&tab=showTitleActive">Titel</a>
     """

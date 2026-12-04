@@ -264,8 +264,15 @@ def extract_csid(html: str) -> str:
 
 
 def _extract_identifier(url: str) -> str | None:
-    values = parse_qs(urlparse(url).query).get("identifier")
-    return values[0] if values else None
+    """Key of one hit in a hit list, e.g. '-1_FT_133173564|2'.
+
+    The OPAC's `identifier` names the search, so all hits of one list share it;
+    the position (`curPos`) tells them apart."""
+    query = parse_qs(urlparse(url).query)
+    identifiers = query.get("identifier")
+    if not identifiers:
+        return None
+    return f"{identifiers[0]}|{query.get('curPos', [''])[0]}"
 
 
 def parse_catalog_hit_urls(html: str, response_url: str) -> list[str]:
