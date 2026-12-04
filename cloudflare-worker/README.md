@@ -19,6 +19,7 @@ database artifact and answers in Telegram after about 1–2 minutes.
 | --- | --- |
 | `/status` | `library-tracker status --telegram`: counts per list, matches, open ISBNs, last run |
 | `/top [N]` | `library-tracker loan-stats --telegram --top N`: the N most loaned Merkliste titles (default 10, at most 50) |
+| `/fehlend` | `library-tracker missing-books --telegram`: wishlist books that are not on the Merkliste, grouped by reason (not found, only e-book, single volume, still searching) |
 | `/lauf` | starts the daily run now (waits if one is already running) |
 | `/hilfe` | list of commands (also for `/start` and any other text) |
 

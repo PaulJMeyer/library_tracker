@@ -169,11 +169,11 @@ Formatting only: the Telegram HTML messages of the daily run.
 
 ### `bot_replies.py`
 
-Formatting only: Telegram answers to the bot commands `/status` (`format_status_reply()`, same counts as `status`) and `/top N` (`format_top_reply()`, compact list of the most loaned titles). Used by `status --telegram` and `loan-stats --telegram`.
+Formatting only: Telegram answers to the bot commands `/status` (`format_status_reply()`, same counts as `status`) , `/top N` (`format_top_reply()`, compact list of the most loaned titles) and `/fehlend` (`format_missing_books()`, wishlist books not on the Merkliste grouped by reason; also the plain console output of `missing-books`). Used by `status --telegram`, `loan-stats --telegram` and `missing-books --telegram`.
 
 ### `cloudflare-worker/`
 
-A single-file Cloudflare Worker (JavaScript, no dependencies, tested with `node --test` in CI). Its cron triggers start the private runner's `daily.yml` at 03:17 Berlin time via `workflow_dispatch`; its `/telegram` webhook accepts commands from the configured chat only (secret token header) and starts `command.yml` (`/status`, `/top`) or `daily.yml` (`/lauf`). It never handles personal data. `/setup` registers the webhook and the command menu.
+A single-file Cloudflare Worker (JavaScript, no dependencies, tested with `node --test` in CI). Its cron triggers start the private runner's `daily.yml` at 03:17 Berlin time via `workflow_dispatch`; its `/telegram` webhook accepts commands from the configured chat only (secret token header) and starts `command.yml` (`/status`, `/top`, `/fehlend`) or `daily.yml` (`/lauf`). It never handles personal data. `/setup` registers the webhook and the command menu.
 
 ### `progress.py`
 
@@ -341,6 +341,7 @@ Stores the incremental catalog state:
 - `catalog_searches`: every ISBN searched in the Bremen catalog, with hit URL and time
 - `library_matches`: the first catalog hit per READO wishlist book and its Merkliste status (`added`, `already_listed`, `failed`, `needs_review`, `ebook`: only e-books of the online branch, never added; such Merkliste entries are removed)
 - `catalog_editions`: every catalog edition found per wishlist book, with catalog title, copy numbers (identify the catalog record on the Merkliste) and Merkliste status
+- `get_active_wishlist_lists()` and `get_edition_statuses()`: current wishlists and Merkliste status of every found edition per book, for `missing-books`
 - `get_wishlist_owners()`: which wishlists (own, second) are behind each catalog title, for the owner labels in Telegram; current wishlists count, for books on none any more the ones they were on
 
 ### `repositories/merkliste_removals.py`
@@ -395,6 +396,7 @@ Orchestrates cached external metadata work:
 - `match_wishlist_books`: incremental search for all editions of all wishlist books (15 new ISBNs per book and run, books without a hit first, at most 150 ISBNs per run for further editions, recheck misses after 30 days)
 - `add_matches_to_merkliste`: open each found edition's catalog hit and follow only its "in die Merkliste" link; skips catalog records already on the Merkliste (copy numbers, title as fallback) and e-book-only records (status `ebook`); of several hits for one ISBN the first that is not e-book only is used (`_printed_hit`). English editions are only added when the catalog has no other edition that is not e-book only; once an edition turns out to be e-book only, the English editions of that book are tried in the same run. Before adding, editions marked `added`/`already_listed` whose copy numbers are no longer on the Merkliste are reset, so they are added again
 - `build_match_report`: diagnostic report from stored state
+- `build_missing_report`: active wishlist books (both wishlists) that are not on the Merkliste, with reason (`not_found`, `searching`, `ebook_only`, `needs_review`, `pending`), author and owner, for `missing-books` and `/fehlend`
 
 ### `services/merkliste_cleanup.py`
 

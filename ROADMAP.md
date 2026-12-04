@@ -54,7 +54,7 @@ could only send messages. A small Cloudflare Worker (free tier)
 
 - [x] starts the daily workflow on time via `workflow_dispatch` (replaces the GitHub `schedule`; 03:17 Berlin in summer and winter)
 - [x] receives Telegram messages through a webhook (only from the configured chat ID, with a secret token)
-- [x] starts a GitHub workflow for each command, which answers in Telegram (about 1–2 minutes): `/status`, `/top N`, `/lauf` (daily run now), `/hilfe`
+- [x] starts a GitHub workflow for each command, which answers in Telegram (about 1–2 minutes): `/status`, `/top N`, `/fehlend` (wishlist books not on the Merkliste), `/lauf` (daily run now), `/hilfe`
 
 Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `command.yml` in the private runner.
 
@@ -89,8 +89,12 @@ Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `comman
 ### P2 — Books without an ISBN match
 
 About 20 wishlist books have no catalog hit for any known ISBN. First check by hand
-(`match-report`) which of them the library actually has; only then decide how to find them
+which of them the library actually has; only then decide how to find them
 automatically (e.g. a careful title/author search with "Bitte prüfen").
+
+- [x] list of all wishlist books (both wishlists, with owner) that are not on the Merkliste, grouped by reason (`missing-books`, Telegram `/fehlend`)
+- [ ] check the "not found" books by hand in the catalog
+- [ ] fix the causes found (e.g. title/author search)
 
 ### P3 — Statistics and visuals
 

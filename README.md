@@ -160,6 +160,10 @@ python -m library_tracker merkliste-cleanup  # remove books on finished READO li
 # Diagnose: why do wishlist books (not) match? (reads stored state only)
 python -m library_tracker match-report
 
+# Wishlist books that are NOT on the Merkliste, grouped by reason, to check by hand
+python -m library_tracker missing-books
+python -m library_tracker missing-books --telegram   # answer to the bot command /fehlend
+
 # Database statistics: books per READO list, catalog matches, open ISBNs, last run
 python -m library_tracker status
 python -m library_tracker status --telegram   # answer to the bot command /status
@@ -167,7 +171,9 @@ python -m library_tracker status --telegram   # answer to the bot command /statu
 
 `status` only reads the local database and prints counts, no titles: active books per READO list, wishlist books with a catalog hit, ISBNs of wishlist books that were never searched in the catalog, and the last `sync` run (start, end, warnings; a run without an end did not finish), the last Merkliste read and the last Telegram message.
 
-With `--telegram`, `status` and `loan-stats` send their result as a compact Telegram message instead of printing it (`loan-stats` then shows 10 titles by default, at most 50). These are the answers to the bot commands `/status` and `/top`.
+`missing-books` lists every active book of both wishlists that is not on the Merkliste, with title, author, whose wishlist it is and the READO ISBN, grouped by reason: never found in the catalog (with how many of the known ISBNs were searched and why there are no further editions), found only as an e-book (never counts as found), only a single volume of a multi-volume edition was found ("Bitte prüfen"), the search is still running (ISBNs open) or it was found and is added by the next run. It reads the database only. Use it to check the catalog by hand: if the library has none of the "not found" books, matching works; if it has one, that book shows where matching fails.
+
+With `--telegram`, `status` and `loan-stats` send their result as a compact Telegram message instead of printing it (`loan-stats` then shows 10 titles by default, at most 50). These are the answers to the bot commands `/status` and `/top`; `missing-books --telegram` answers `/fehlend`.
 
 `weekly-report` builds the weekly summary of the last 7 days from the database only: new wishlist books, titles added to or removed from the Merkliste, books that became free (borrowable or orderable; orderable ones marked "(bestellbar)") or loaned compared with the week before, the ⭐ chances of the week, the three most loaned books (all editions together, loan quota over all observed days, because loans usually last several weeks), current loans with due dates (only in the daily run, which reads the library account) and the status (wishlist books, catalog hits, open ISBNs, runs and runs with warnings). `sync --telegram` sends it as a second message on the report day (Sunday by default, `WEEKLY_REPORT_WEEKDAY=1`…`7`, `0` turns it off), the very first one on the next run; a missed report day is caught up on the next run. If the report fails, the daily run still counts as successful.
 
@@ -272,7 +278,7 @@ The public repository only runs CI (`ruff`, `mypy`, `pytest` and the Worker test
 
 Scheduled runs that use personal credentials or produce personal data (library scrape, SQLite database, results overview) run in a separate private repository, so logs and artifacts are never public. See [docs/private-runner](docs/private-runner/README.md) for the workflow template and setup.
 
-A small Cloudflare Worker ([cloudflare-worker](cloudflare-worker/README.md), free tier, no personal data) starts the daily run on time at 03:17 Berlin time via `workflow_dispatch`, because GitHub's own schedule starts late or not at all on free accounts. It also receives Telegram bot commands (`/status`, `/top 10`, `/lauf`, `/hilfe`) from the configured chat only and starts a workflow in the private runner that answers in Telegram after about 1–2 minutes.
+A small Cloudflare Worker ([cloudflare-worker](cloudflare-worker/README.md), free tier, no personal data) starts the daily run on time at 03:17 Berlin time via `workflow_dispatch`, because GitHub's own schedule starts late or not at all on free accounts. It also receives Telegram bot commands (`/status`, `/top 10`, `/fehlend`, `/lauf`, `/hilfe`) from the configured chat only and starts a workflow in the private runner that answers in Telegram after about 1–2 minutes.
 
 The scheduled pipeline (`sync --telegram`) runs these steps once a day; every step is cached, so a normal run only does new work:
 

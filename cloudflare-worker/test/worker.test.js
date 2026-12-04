@@ -32,6 +32,7 @@ test("parseCommand understands commands, bot suffixes and limits", () => {
   assert.deepEqual(parseCommand("/top 0"), { name: "top", count: 1 });
   assert.deepEqual(parseCommand("/top abc"), { name: "top", count: 10 });
   assert.deepEqual(parseCommand("/lauf"), { name: "lauf" });
+  assert.deepEqual(parseCommand("/fehlend"), { name: "fehlend" });
   assert.deepEqual(parseCommand("/start"), { name: "hilfe" });
   assert.deepEqual(parseCommand("/foo"), { name: "unknown" });
   assert.equal(parseCommand("hallo"), null);
@@ -70,6 +71,14 @@ test("/lauf dispatches the daily workflow without inputs", async () => {
   await handleUpdate(update("/lauf"), env, fn);
   assert.match(calls[0].url, /workflows\/daily\.yml\/dispatches$/);
   assert.deepEqual(calls[0].body.inputs, {});
+});
+
+test("/fehlend dispatches the command workflow", async () => {
+  const { fn, calls } = fakeFetch();
+  assert.equal(await handleUpdate(update("/fehlend"), env, fn), "fehlend");
+  assert.match(calls[0].url, /workflows\/command\.yml\/dispatches$/);
+  assert.deepEqual(calls[0].body.inputs, { command: "fehlend" });
+  assert.match(calls[1].body.text, /\/fehlend läuft/);
 });
 
 test("GitHub errors are reported in Telegram", async () => {
