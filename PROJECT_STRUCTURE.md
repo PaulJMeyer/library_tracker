@@ -268,7 +268,7 @@ Fallback metadata lookup:
 Deutsche Nationalbibliothek catalog via SRU (MARC21-xml):
 
 - ISBN lookup (`num=`) for title and authors
-- title/author search for German print editions, filtering out e-books, audio, other languages and other books of the same series (`subtitle_conflict`)
+- title/author search for German print editions, filtering out e-books, audio, other languages and other books of the same series (`subtitle_conflict`); reads all result pages (`search_all()`, up to 300 records), because classics have well over 50 records, newest first, and older print editions are on later pages
 - ISBN-10 values are converted to ISBN-13
 
 ### `clients/telegram.py`
@@ -445,7 +445,7 @@ Important tables:
 - `google_books_volumes`
 - `google_books_identifiers`
 - `google_books_resolutions`
-- `dnb_lookups`
+- `dnb_lookups` (`search_version`: books without a catalog hit that were looked up with an older edition search are looked up again once)
 - `dnb_editions`
 - `catalog_searches`
 - `library_matches`

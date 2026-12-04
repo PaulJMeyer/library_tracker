@@ -434,3 +434,34 @@ def test_wishlist_owners_per_catalog_title(connection: sqlite3.Connection) -> No
         "gelesen|": frozenset({"second_wishlist"}),
         "zurück|": frozenset({"wishlist"}),
     }
+
+
+def test_books_without_catalog_hit_are_looked_up_again_after_dnb_search_improved(
+    connection: sqlite3.Connection,
+) -> None:
+    from library_tracker.repositories.metadata import get_dnb_lookup_candidates, save_dnb_lookup
+
+    for isbn in ("9781111111111", "9782222222222"):
+        insert_reado_book(connection, isbn)
+        connection.execute(
+            "INSERT INTO reado_list_memberships VALUES (?, 'wishlist', 'first', 'last', 1)",
+            (isbn,),
+        )
+        save_dnb_lookup(
+            connection,
+            isbn,
+            title="Test Buch",
+            authors=["Muster, Erika"],
+            editions=[],
+            found=True,
+            searched_at="now",
+        )
+    assert get_dnb_lookup_candidates(connection) == []
+
+    # Lookups from before the paged title search (search_version 1).
+    connection.execute("UPDATE dnb_lookups SET search_version = 1")
+    connection.execute(
+        "INSERT INTO catalog_editions (reado_isbn, isbn, source, found_at) "
+        "VALUES ('9782222222222', '9782222222222', 'reado', 'now')"
+    )
+    assert [isbn for isbn, _, _ in get_dnb_lookup_candidates(connection)] == ["9781111111111"]

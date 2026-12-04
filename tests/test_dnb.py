@@ -34,12 +34,15 @@ def marc_record(
     </record></recordData></record>"""
 
 
-def sru(*records: str) -> str:
+def sru(*records: str, next_position: int | None = None) -> str:
+    following = (
+        "" if next_position is None else f"<nextRecordPosition>{next_position}</nextRecordPosition>"
+    )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/">'
         f"<version>1.1</version><numberOfRecords>{len(records)}</numberOfRecords>"
-        f"<records>{''.join(records)}</records></searchRetrieveResponse>"
+        f"<records>{''.join(records)}</records>{following}</searchRetrieveResponse>"
     )
 
 
@@ -104,6 +107,31 @@ def test_find_german_print_editions_filters_results() -> None:
 
     assert [record.isbns for record in records] == [["9783499626029"]]
     assert session.get.call_args.kwargs["params"]["query"] == 'tit="beispielroman" and per="Muster"'
+
+
+def test_find_german_print_editions_reads_later_pages() -> None:
+    # Classics have over 50 records, newest first: older print editions are on page 2+.
+    client, session = make_client(
+        sru(marc_record(language="eng", isbns=("978-0-306-40615-7",)), next_position=51),
+        sru(marc_record(isbns=("978-3-423-14546-6",))),
+    )
+    with patch("library_tracker.clients.dnb.time.sleep"):
+        records = client.find_german_print_editions("Beispielroman", ["Erika Muster"])
+
+    assert [record.isbns for record in records] == [["9783423145466"]]
+    starts = [call.kwargs["params"]["startRecord"] for call in session.get.call_args_list]
+    assert starts == ["1", "51"]
+
+
+def test_search_all_stops_at_limit() -> None:
+    client, session = make_client(
+        sru(marc_record(), next_position=51), sru(marc_record(), next_position=101)
+    )
+    with patch("library_tracker.clients.dnb.time.sleep"):
+        records = client.search_all('tit="x"', limit=60)
+
+    assert len(records) == 2
+    assert session.get.call_count == 2
 
 
 def test_find_german_print_editions_skips_other_books_of_the_series() -> None:
