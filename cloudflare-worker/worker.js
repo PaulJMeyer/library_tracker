@@ -20,6 +20,7 @@ export const MAX_TOP = 50;
 export const BOT_COMMANDS = [
   { command: "status", description: "Datenbank-Statistik und letzter Lauf" },
   { command: "top", description: "Meist ausgeliehene Titel, z. B. /top 10" },
+  { command: "fehlend", description: "Wunschlisten-Bücher, die nicht auf der Merkliste sind" },
   { command: "lauf", description: "Täglichen Lauf jetzt starten" },
   { command: "hilfe", description: "Alle Befehle" },
 ];
@@ -29,6 +30,7 @@ export const HELP_TEXT = [
   "",
   "/status – Datenbank-Statistik und letzter Lauf",
   `/top [Anzahl] – meist ausgeliehene Titel (Standard ${DEFAULT_TOP}, höchstens ${MAX_TOP})`,
+  "/fehlend – Wunschlisten-Bücher, die nicht auf der Merkliste sind, mit Grund",
   "/lauf – täglichen Lauf jetzt starten",
   "/hilfe – diese Übersicht",
   "",
@@ -42,6 +44,7 @@ export function parseCommand(text) {
   const name = match[1].toLowerCase();
   const argument = (match[2] || "").trim();
   if (name === "status") return { name: "status" };
+  if (name === "fehlend" || name === "fehlt") return { name: "fehlend" };
   if (name === "lauf" || name === "sync") return { name: "lauf" };
   if (name === "top") {
     const parsed = Number.parseInt(argument, 10);

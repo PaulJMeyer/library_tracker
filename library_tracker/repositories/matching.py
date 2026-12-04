@@ -94,7 +94,8 @@ def get_wishlist_metadata_states(
             gbv.title AS gb_title,
             CASE WHEN otl.isbn13 IS NULL THEN NULL ELSE 'searched' END AS title_link,
             dl.status AS dnb_status,
-            dl.title AS dnb_title
+            dl.title AS dnb_title,
+            COALESCE(dl.authors_json, gbv.authors_json) AS authors_json
         FROM reado_list_memberships AS rlm
         JOIN reado_books AS rb ON rb.isbn13 = rlm.isbn13
         LEFT JOIN bibliographic_resolutions AS br ON br.isbn13 = rb.isbn13

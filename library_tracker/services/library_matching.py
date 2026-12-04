@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from collections.abc import Callable, Iterable, Iterator
@@ -15,6 +16,8 @@ from library_tracker.models import (
     LibraryMatchAttempt,
     LibraryMatchResult,
     MatchReportRow,
+    MissingBookCategory,
+    MissingBookRow,
 )
 from library_tracker.parsers.library import (
     is_ebook_only,
@@ -25,8 +28,10 @@ from library_tracker.parsers.library import (
 from library_tracker.progress import log
 from library_tracker.repositories.library_matches import (
     forget_editions_missing_from_merkliste,
+    get_active_wishlist_lists,
     get_catalog_hits,
     get_edition_isbns,
+    get_edition_statuses,
     get_editions_to_memorize,
     get_match_states,
     get_recent_misses,
@@ -391,3 +396,73 @@ def build_match_report() -> list[MatchReportRow]:
             }
         )
     return rows
+
+
+def _missing_category(
+    statuses: list[str | None], searched: int, candidates: int
+) -> MissingBookCategory | None:
+    """Why a wishlist book is not on the Merkliste; None if it is (or will be)."""
+    if not statuses:
+        return "searching" if searched < candidates else "not_found"
+    if any(status in {"added", "already_listed"} for status in statuses):
+        return None
+    if "needs_review" in statuses:
+        return "needs_review"
+    if all(status == "ebook" for status in statuses):
+        return "ebook_only"
+    # Found, but adding failed or has not run yet (retried by the next run).
+    return "pending"
+
+
+def _authors(state: dict[str, str | None]) -> list[str]:
+    try:
+        authors = json.loads(state.get("authors_json") or "[]")
+    except ValueError:
+        return []
+    return [str(author) for author in authors] if isinstance(authors, list) else []
+
+
+def build_missing_report() -> tuple[list[MissingBookRow], int]:
+    """Active wishlist books (both wishlists) that are not on the Merkliste, with the
+    reason: never found in the catalog, still searching, only as e-book (never counts
+    as found), a single volume to check, or adding still pending. Also returns the
+    number of active wishlist books."""
+    with open_database() as connection:
+        states = get_wishlist_metadata_states(connection)
+        searched = get_searched_isbns(connection)
+        statuses = get_edition_statuses(connection)
+        lists = get_active_wishlist_lists(connection)
+        candidates = {
+            str(state["isbn13"]): get_wishlist_isbn_candidates(connection, str(state["isbn13"]))
+            for state in states
+        }
+
+    rows: list[MissingBookRow] = []
+    for state in states:
+        isbn = str(state["isbn13"])
+        book_candidates = candidates[isbn]
+        searched_count = sum(c["isbn"] in searched for c in book_candidates)
+        category = _missing_category(statuses.get(isbn, []), searched_count, len(book_candidates))
+        if category is None:
+            continue
+        _, reason = describe_metadata(state)
+        if reason is None and len(book_candidates) <= 1:
+            reason = "Nur die READO-ISBN bekannt, keine weiteren Ausgaben"
+        rows.append(
+            {
+                "isbn13": isbn,
+                "title": strip_sort_markers(
+                    state["ol_title"]
+                    or state["gb_title"]
+                    or state.get("dnb_title")
+                    or _title_from_reado_url(state["reado_url"])
+                ),
+                "authors": _authors(state),
+                "lists": lists.get(isbn, frozenset()),
+                "category": category,
+                "candidate_count": len(book_candidates),
+                "searched_count": searched_count,
+                "reason": reason,
+            }
+        )
+    return sorted(rows, key=lambda row: row["title"].casefold()), len(states)

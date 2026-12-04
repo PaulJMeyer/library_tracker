@@ -301,6 +301,51 @@ def test_match_report_uses_stored_results(db: Path) -> None:
     assert rows["9782222222222"]["match"] == {"isbn": "9782222222222", "source": "reado"}
 
 
+def test_missing_report_lists_books_not_on_merkliste(db: Path) -> None:
+    from library_tracker.repositories.library_matches import (
+        save_catalog_edition,
+        save_catalog_search,
+        save_edition_memorize_result,
+    )
+    from library_tracker.services.library_matching import build_missing_report
+
+    connection = get_connection(db)
+    for isbn in ("9783333333333", "9784444444444"):
+        connection.execute("INSERT INTO reado_books VALUES (?, 'url', 'f', 'l')", (isbn,))
+    connection.execute(
+        "INSERT INTO reado_list_memberships VALUES ('9783333333333', 'second_wishlist', 'f', 'l', 1)"
+    )
+    # Not active any more: never listed.
+    connection.execute(
+        "INSERT INTO reado_list_memberships VALUES ('9784444444444', 'wishlist', 'f', 'l', 0)"
+    )
+    connection.commit()
+    # 9781111111111: only an e-book edition was found.
+    save_catalog_edition(connection, "9781111111111", "9783000000001", "dnb", "now")
+    save_edition_memorize_result(
+        connection, "9781111111111", "9783000000001", "ebook", "Viele Ausgaben", [], "now"
+    )
+    # 9782222222222: on the Merkliste.
+    save_catalog_edition(connection, "9782222222222", "9782222222222", "reado", "now")
+    save_edition_memorize_result(
+        connection, "9782222222222", "9782222222222", "added", "Da", ["M1"], "now"
+    )
+    # 9783333333333: its only ISBN was searched without a hit.
+    save_catalog_search(connection, "9783333333333", None, "now")
+    connection.close()
+
+    rows, total = build_missing_report()
+
+    assert total == 3
+    by_isbn = {row["isbn13"]: row for row in rows}
+    assert set(by_isbn) == {"9781111111111", "9783333333333"}
+    assert by_isbn["9781111111111"]["category"] == "ebook_only"
+    assert by_isbn["9781111111111"]["authors"] == ["Muster, Erika"]
+    assert by_isbn["9783333333333"]["category"] == "not_found"
+    assert by_isbn["9783333333333"]["lists"] == frozenset({"second_wishlist"})
+    assert by_isbn["9783333333333"]["searched_count"] == 1
+
+
 def test_single_volume_of_multi_volume_edition_is_not_added(db: Path) -> None:
     from library_tracker.repositories.library_matches import save_library_match
     from library_tracker.services.library_matching import add_matches_to_merkliste

@@ -94,6 +94,10 @@ def test_metadata_and_report_commands_route_flags() -> None:
         assert main(["match-report"]) == 0
     command.assert_called_once_with()
 
+    with patch("library_tracker.cli._run_missing_books", return_value=0) as command:
+        assert main(["missing-books", "--telegram"]) == 0
+    command.assert_called_once_with(telegram=True)
+
     with patch("library_tracker.cli._run_sync", return_value=0) as command:
         assert main(["sync", "--telegram"]) == 0
     command.assert_called_once_with(telegram=True, always=False)

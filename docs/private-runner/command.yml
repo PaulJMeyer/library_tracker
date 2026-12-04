@@ -1,7 +1,7 @@
 # Template for the PRIVATE runner repository.
 # Copy this file to `.github/workflows/command.yml` in the private repo.
 # The Cloudflare Worker (cloudflare-worker/ in the public repo) starts it for
-# Telegram commands such as /status or /top 10. It only reads the newest
+# Telegram commands such as /status, /top 10 or /fehlend. It only reads the newest
 # database artifact and answers in Telegram; it never uploads the database.
 
 name: Telegram command
@@ -12,7 +12,7 @@ on:
       command:
         description: "Bot command"
         type: choice
-        options: [status, top]
+        options: [status, top, fehlend]
         required: true
       count:
         description: "Number of titles for /top"
@@ -56,12 +56,14 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           COMMAND: ${{ inputs.command }}
           COUNT: ${{ inputs.count }}
+          READO_SECOND_WISHLIST_NAME: ""  # same first name as in daily.yml (for /fehlend)
         run: |
           case "$COMMAND" in
             status) library-tracker status --telegram ;;
             top)
               case "$COUNT" in ''|*[!0-9]*) COUNT=10 ;; esac
               library-tracker loan-stats --telegram --top "$COUNT" ;;
+            fehlend) library-tracker missing-books --telegram ;;
           esac
 
       - name: Report failure in Telegram

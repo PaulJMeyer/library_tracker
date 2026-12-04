@@ -274,6 +274,38 @@ def save_edition_memorize_result(
         )
 
 
+def get_active_wishlist_lists(connection: sqlite3.Connection) -> dict[str, frozenset[str]]:
+    """isbn13 -> wishlists (`wishlist`, `second_wishlist`) the book is on now."""
+    lists: dict[str, set[str]] = {}
+    for isbn13, list_type in connection.execute(
+        f"""
+        SELECT isbn13, list_type FROM reado_list_memberships
+        WHERE list_type IN {WISHLIST_TYPES_SQL} AND is_active = 1
+        """
+    ):
+        lists.setdefault(str(isbn13), set()).add(str(list_type))
+    return {isbn13: frozenset(types) for isbn13, types in lists.items()}
+
+
+def get_edition_statuses(connection: sqlite3.Connection) -> dict[str, list[str | None]]:
+    """reado_isbn -> Merkliste status of every catalog edition found for the book
+    (None = not tried yet), including the first match of older databases."""
+    statuses: dict[str, list[str | None]] = {}
+    for reado_isbn, status in connection.execute(
+        """
+        SELECT reado_isbn, memorize_status FROM catalog_editions
+        UNION ALL
+        SELECT lm.reado_isbn, lm.memorize_status FROM library_matches AS lm
+        WHERE NOT EXISTS (
+            SELECT 1 FROM catalog_editions AS ce
+            WHERE ce.reado_isbn = lm.reado_isbn AND ce.isbn = lm.matched_isbn
+        )
+        """
+    ):
+        statuses.setdefault(str(reado_isbn), []).append(None if status is None else str(status))
+    return statuses
+
+
 def get_wishlist_owners(connection: sqlite3.Connection) -> dict[str, frozenset[str]]:
     """Wishlists (`wishlist`, `second_wishlist`) behind each catalog title, keyed by
     `book_key_text`. Wishlists that have the book now count; for a book that is on

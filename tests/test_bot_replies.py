@@ -72,3 +72,46 @@ def test_loan_stats_telegram_uses_default_and_caps_top(
         assert main(["loan-stats", "--telegram", *argument]) == 0
     message = client_class.return_value.send_message.call_args.args[0]
     assert f"Top {expected}:" in message
+
+
+def test_missing_books_reply_groups_by_reason_and_names_owner() -> None:
+    from typing import cast
+
+    from library_tracker.bot_replies import format_missing_books
+    from library_tracker.models import MissingBookRow
+
+    def row(title: str, category: str, lists: set[str], **extra: object) -> MissingBookRow:
+        base = {
+            "isbn13": "9780000000000",
+            "title": title,
+            "authors": ["Muster, Erika"],
+            "lists": frozenset(lists),
+            "category": category,
+            "candidate_count": 3,
+            "searched_count": 3,
+            "reason": "Nur die READO-ISBN bekannt, keine weiteren Ausgaben",
+        }
+        return cast(MissingBookRow, {**base, **extra})
+
+    text = format_missing_books(
+        [
+            row("Tom & Jerry", "not_found", {"wishlist", "second_wishlist"}),
+            row("Nur digital", "ebook_only", {"second_wishlist"}, authors=[]),
+        ],
+        wishlist_books=10,
+        second_owner="Alex",
+    )
+
+    assert "Nicht auf der Merkliste: 2 von 10" in text
+    assert "❌ Nicht im Katalog gefunden (1):" in text
+    assert "• Tom &amp; Jerry – Muster, Erika (du + Alex)" in text
+    assert "3/3 ISBNs gesucht · Nur die READO-ISBN bekannt" in text
+    assert "📱 Nur als E-Book (zählt nicht) (1):" in text
+    assert "• Nur digital (Alex)" in text
+    assert "⏳" not in text
+
+    plain = format_missing_books(
+        [row("Tom & Jerry", "not_found", {"wishlist"})], wishlist_books=1, markup=False
+    )
+    assert "<b>" not in plain and "• Tom & Jerry – Muster, Erika\n" in plain
+    assert format_missing_books([], wishlist_books=4).startswith("✅ Alle 4")

@@ -7,7 +7,13 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from library_tracker.bot_replies import DEFAULT_TOP, MAX_TOP, format_status_reply, format_top_reply
+from library_tracker.bot_replies import (
+    DEFAULT_TOP,
+    MAX_TOP,
+    format_missing_books,
+    format_status_reply,
+    format_top_reply,
+)
 from library_tracker.clients.dnb import DnbError
 from library_tracker.clients.googlebooks import GoogleBooksError
 from library_tracker.clients.library import LibraryClient, LibraryClientError
@@ -44,6 +50,7 @@ from library_tracker.repositories.weekly_reports import get_last_report, save_re
 from library_tracker.services.library_matching import (
     add_matches_to_merkliste,
     build_match_report,
+    build_missing_report,
     match_wishlist_book,
     match_wishlist_books,
     search_catalog,
@@ -166,6 +173,15 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "match-report",
         help="Show for every READO wishlist book whether and how it matches the catalog.",
+    )
+    missing = commands.add_parser(
+        "missing-books",
+        help="List wishlist books that are not on the Merkliste, with the reason (to check by hand).",
+    )
+    missing.add_argument(
+        "--telegram",
+        action="store_true",
+        help="Send the list via Telegram (bot command /fehlend).",
     )
     commands.add_parser(
         "match-books",
@@ -302,6 +318,21 @@ def _run_dnb_editions() -> int:
 
 def _run_match_report() -> int:
     print(format_match_report(build_match_report()))
+    return 0
+
+
+def _run_missing_books(*, telegram: bool = False) -> int:
+    rows, wishlist_books = build_missing_report()
+    owner = second_wishlist_owner()
+    if telegram:
+        _telegram_client().send_message(
+            format_missing_books(rows, wishlist_books=wishlist_books, second_owner=owner)
+        )
+        print(f"Telegram reply sent ({len(rows)} books).")
+        return 0
+    print(
+        format_missing_books(rows, wishlist_books=wishlist_books, second_owner=owner, markup=False)
+    )
     return 0
 
 
@@ -598,6 +629,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_openlibrary_editions(refresh=bool(args.refresh))
         if args.command == "match-report":
             return _run_match_report()
+        if args.command == "missing-books":
+            return _run_missing_books(telegram=bool(args.telegram))
         if args.command == "match-books":
             return _run_match_books()
         if args.command == "merkliste-add":

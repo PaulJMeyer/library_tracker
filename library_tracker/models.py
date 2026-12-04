@@ -171,6 +171,22 @@ class MatchReportRow(TypedDict):
     memorize_status: str | None
 
 
+MissingBookCategory = Literal["not_found", "searching", "ebook_only", "needs_review", "pending"]
+
+
+class MissingBookRow(TypedDict):
+    """An active wishlist book that is not on the Merkliste, and why (`missing-books`)."""
+
+    isbn13: str
+    title: str
+    authors: list[str]
+    lists: frozenset[str]
+    category: MissingBookCategory
+    candidate_count: int
+    searched_count: int
+    reason: str | None
+
+
 class MerklisteEntry(TypedDict):
     title: str
     uuid: str
