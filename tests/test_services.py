@@ -238,7 +238,7 @@ def test_run_sync_continues_after_failed_steps() -> None:
         patch.object(sync, "scrape_library", return_value=scrape_result) as scrape,
         patch.object(
             sync,
-            "remove_finished_from_merkliste",
+            "clean_up_merkliste",
             return_value=[("2", "Finished", "removed")],
         ) as remove,
         patch.object(sync, "add_matches_to_merkliste", return_value=[("1", "New", "added")]) as add,
@@ -292,7 +292,7 @@ def test_run_sync_assigns_second_wishlist_titles() -> None:
         patch.object(sync, "lookup_dnb_editions"),
         patch.object(sync, "match_wishlist_books", return_value=None),
         patch.object(sync, "scrape_library", return_value=scrape_result),
-        patch.object(sync, "remove_finished_from_merkliste", return_value=[]),
+        patch.object(sync, "clean_up_merkliste", return_value=[]),
         patch.object(sync, "add_matches_to_merkliste", return_value=[]),
         patch.object(sync, "_wishlist_titles", return_value=(["B"], ["A"])),
         patch.object(sync, "log"),
@@ -383,7 +383,7 @@ def test_run_sync_keeps_first_read_when_reread_is_incomplete() -> None:
             return_value={"books": 1, "searched": 1, "new_matches": 1, "errors": 0},
         ),
         patch.object(sync, "scrape_library", side_effect=[full, partial]) as scrape,
-        patch.object(sync, "remove_finished_from_merkliste", return_value=[]),
+        patch.object(sync, "clean_up_merkliste", return_value=[]),
         patch.object(sync, "add_matches_to_merkliste", return_value=[("1", "New", "added")]),
         patch.object(sync, "log"),
     ):

@@ -78,6 +78,7 @@ library_tracker/
 │   ├── test_openlibrary.py
 │   ├── test_output.py
 │   ├── test_reado.py
+│   ├── test_series_titles.py
 │   ├── test_reado_lists.py
 │   ├── test_repositories.py
 │   ├── test_services.py
@@ -186,6 +187,7 @@ Title helpers shared by the catalog, Open Library and DNB code:
 - `strip_sort_markers()`: removes the catalog's non-sorting markers ("¬Der¬ Fremde")
 - `normalize_title()`: loose comparison for metadata matching (drops subtitles after ':' or ' - ')
 - `merkliste_title_key()`: when two catalog titles count as the same book (overview merging, second-wishlist section, Merkliste add and cleanup). Keeps series titles like "Reihe - Teil 1" apart, drops subtitles after ':' and a leading article. Copy numbers are compared first wherever they are known.
+- `subtitle_conflict()`: whether a catalog title is another book of the same series as the wanted book (same main title, a different book named after it: "Westwell - hot & cold" vs. "Westwell - Adam & Valerie"); generic subtitles ("Roman") and titles without a subtitle never conflict
 - `book_key()` / `book_key_text()`: title key plus the numbers in the title ("Band 2"), so volumes stay apart; used to merge editions in the overview and for the "seltene Chance" statistics
 
 ### `models.py`
@@ -266,7 +268,7 @@ Fallback metadata lookup:
 Deutsche Nationalbibliothek catalog via SRU (MARC21-xml):
 
 - ISBN lookup (`num=`) for title and authors
-- title/author search for German print editions, filtering out e-books, audio and other languages; reads all result pages (`search_all()`, up to 300 records), because classics have well over 50 records, newest first, and older print editions are on later pages
+- title/author search for German print editions, filtering out e-books, audio, other languages and other books of the same series (`subtitle_conflict`); reads all result pages (`search_all()`, up to 300 records), because classics have well over 50 records, newest first, and older print editions are on later pages
 - ISBN-10 values are converted to ISBN-13
 
 ### `clients/telegram.py`
@@ -339,9 +341,10 @@ Duplicates are removed. Books on either wishlist count as active.
 Stores the incremental catalog state:
 
 - `catalog_searches`: every ISBN searched in the Bremen catalog, with hit URL and time
-- `library_matches`: the first catalog hit per READO wishlist book and its Merkliste status (`added`, `already_listed`, `failed`, `needs_review`, `ebook`: only e-books of the online branch, never added; such Merkliste entries are removed)
+- `library_matches`: the first catalog hit per READO wishlist book and its Merkliste status (`added`, `already_listed`, `failed`, `needs_review`, `ebook`: only e-books of the online branch, never added; such Merkliste entries are removed; `other_title`: another book of the same series found by a title search, never added)
 - `catalog_editions`: every catalog edition found per wishlist book, with catalog title, copy numbers (identify the catalog record on the Merkliste) and Merkliste status
 - `get_active_wishlist_lists()` and `get_edition_statuses()`: current wishlists and Merkliste status of every found edition per book, for `missing-books`
+- `get_book_titles()`, `get_edition_sources()`, `get_titled_editions()`: known titles of each book (Open Library, Google Books, DNB, READO URL slug without the author) and where each edition came from, for the series check (`is_other_book`)
 - `get_wishlist_owners()`: which wishlists (own, second) are behind each catalog title, for the owner labels in Telegram; current wishlists count, for books on none any more the ones they were on
 
 ### `repositories/merkliste_removals.py`
@@ -394,13 +397,13 @@ Orchestrates cached external metadata work:
 - direct catalog search for one ISBN
 - prioritized matching for one active READO wishlist book
 - `match_wishlist_books`: incremental search for all editions of all wishlist books (15 new ISBNs per book and run, books without a hit first, at most 150 ISBNs per run for further editions, recheck misses after 30 days)
-- `add_matches_to_merkliste`: open each found edition's catalog hit and follow only its "in die Merkliste" link; skips catalog records already on the Merkliste (copy numbers, title as fallback) and e-book-only records (status `ebook`); of several hits for one ISBN the first that is not e-book only is used (`_printed_hit`). English editions are only added when the catalog has no other edition that is not e-book only; once an edition turns out to be e-book only, the English editions of that book are tried in the same run. Before adding, editions marked `added`/`already_listed` whose copy numbers are no longer on the Merkliste are reset, so they are added again
+- `add_matches_to_merkliste`: open each found edition's catalog hit and follow only its "in die Merkliste" link; skips catalog records already on the Merkliste (copy numbers, title as fallback) and e-book-only records (status `ebook`); of several hits for one ISBN the first that is not e-book only is used (`_printed_hit`). An alternative edition from a title search that is another book of the same series is not added (status `other_title`, `is_other_book`). English editions are only added when the catalog has no other edition that is not e-book only; once an edition turns out to be e-book only, the English editions of that book are tried in the same run. Before adding, editions marked `added`/`already_listed` whose copy numbers are no longer on the Merkliste are reset, so they are added again
 - `build_match_report`: diagnostic report from stored state
 - `build_missing_report`: active wishlist books (both wishlists) that are not on the Merkliste, with reason (`not_found`, `searching`, `ebook_only`, `needs_review`, `pending`), author and owner, for `missing-books` and `/fehlend`
 
 ### `services/merkliste_cleanup.py`
 
-Removes e-book-only entries (online branch) from the Merkliste, and books that are on a finished READO list (TBR, reading, completed, abandoned) and not on the wishlist from the Merkliste. It removes every edition: Merkliste entries matching a stored catalog title or copy number of any found edition, otherwise it uses one catalog search per book (30 per run). Each book is checked once (`merkliste_removals`); failed removals are retried, and a book that returns to a wishlist is put on the Merkliste again and can be removed again later. Entries that belong to a book still on a wishlist are never removed. `LibraryClient.remove_entries()` deletes each entry from a freshly loaded Merkliste page that still shows it (named by its own checkbox field on that page, which is opened again right before the delete because the OPAC only deletes from the page shown last) and then reads the Merkliste again, each delete and the final check in a new OPAC session; Merkliste pages are always requested by explicit position (`methodToCall=pos&curPos=N`), because `methodToCall=show` returns the page viewed last, not the first one; it returns True only when the entries are gone, because the OPAC also answers ignored deletes with HTTP 200. If other entries disappeared as well, it raises an error, so the run reports a failed removal.
+Removes e-book-only entries (online branch) from the Merkliste, entries library-tracker added for another book of a series (`remove_other_books_from_merkliste`: stored editions that fail the series check get the status `other_title`; their entries are removed when the edition was `added`, kept when it was already on the Merkliste, and retried when the delete fails), and books that are on a finished READO list (TBR, reading, completed, abandoned) and not on the wishlist from the Merkliste. It removes every edition: Merkliste entries matching a stored catalog title or copy number of any found edition, otherwise it uses one catalog search per book (30 per run). Each book is checked once (`merkliste_removals`); failed removals are retried, and a book that returns to a wishlist is put on the Merkliste again and can be removed again later. Entries that belong to a book still on a wishlist are never removed. `LibraryClient.remove_entries()` deletes each entry from a freshly loaded Merkliste page that still shows it (named by its own checkbox field on that page, which is opened again right before the delete because the OPAC only deletes from the page shown last) and then reads the Merkliste again, each delete and the final check in a new OPAC session; Merkliste pages are always requested by explicit position (`methodToCall=pos&curPos=N`), because `methodToCall=show` returns the page viewed last, not the first one; it returns True only when the entries are gone, because the OPAC also answers ignored deletes with HTTP 200. If other entries disappeared as well, it raises an error, so the run reports a failed removal.
 
 ### `services/loan_statistics.py`
 
@@ -464,7 +467,7 @@ The refactored suite is smaller and more focused. It covers:
 - Open Library resolution and editions
 - Google Books resolution
 - DNB lookups
-- Merkliste add (all editions, e-books, duplicates) and cleanup (finished books, wishlist books kept)
+- Merkliste add (all editions, e-books, duplicates, other books of a series) and cleanup (finished books, wishlist books kept, wrongly added series books removed)
 - Telegram client and "send only on change"
 - schema creation/migration
 - all repository areas

@@ -154,7 +154,9 @@ CREATE TABLE IF NOT EXISTS library_matches (
     matched_at TEXT NOT NULL,
     catalog_title TEXT,
     memorize_status TEXT CHECK (
-        memorize_status IN ('added', 'already_listed', 'failed', 'needs_review', 'ebook')
+        memorize_status IN (
+            'added', 'already_listed', 'failed', 'needs_review', 'ebook', 'other_title'
+        )
     ),
     memorize_checked_at TEXT,
     FOREIGN KEY (reado_isbn) REFERENCES reado_books(isbn13) ON DELETE CASCADE
@@ -170,7 +172,9 @@ CREATE TABLE IF NOT EXISTS catalog_editions (
     -- Space-separated copy numbers of the catalog record: identify the record on the Merkliste.
     media_numbers TEXT,
     memorize_status TEXT CHECK (
-        memorize_status IN ('added', 'already_listed', 'failed', 'needs_review', 'ebook')
+        memorize_status IN (
+            'added', 'already_listed', 'failed', 'needs_review', 'ebook', 'other_title'
+        )
     ),
     memorize_checked_at TEXT,
     PRIMARY KEY (reado_isbn, isbn),
@@ -269,12 +273,12 @@ def _get_table_columns(connection: sqlite3.Connection, table_name: str) -> set[s
 
 def _migrate_library_matches_statuses(connection: sqlite3.Connection) -> None:
     """Recreate the tables with a memorize_status CHECK constraint that predates
-    the newest status ('ebook')."""
+    the newest status ('other_title')."""
     for table in ("library_matches", "catalog_editions"):
         row = connection.execute(
             "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
         ).fetchone()
-        if row is None or "'ebook'" in str(row[0]):
+        if row is None or "'other_title'" in str(row[0]):
             continue
         connection.execute(f"ALTER TABLE {table} RENAME TO {table}_old")
         connection.executescript(SCHEMA_SQL)

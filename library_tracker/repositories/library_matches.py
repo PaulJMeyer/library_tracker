@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 import sqlite3
 
 from library_tracker.config import ACTIVE_WISHLIST_ISBNS_SQL, WISHLIST_TYPES_SQL
@@ -333,3 +335,90 @@ def get_wishlist_owners(connection: sqlite3.Connection) -> dict[str, frozenset[s
         active, ever = memberships.get(str(isbn13), (set(), set()))
         owners.setdefault(book_key_text(str(title)), set()).update(active or ever)
     return {key: frozenset(lists) for key, lists in owners.items() if lists}
+
+
+def _slug_words(reado_url: str | None, authors: list[str]) -> str | None:
+    """Words of the READO URL slug ('/book/westwell-adam-valerie-lena-kiefer/...')
+    without the author names."""
+    match = re.search(r"/book/([^/]+)/", reado_url or "")
+    if not match:
+        return None
+    author_words = {word for author in authors for word in re.findall(r"\w+", author.casefold())}
+    words = [word for word in match.group(1).split("-") if word and word not in author_words]
+    return " ".join(words) or None
+
+
+def get_book_titles(connection: sqlite3.Connection) -> dict[str, tuple[list[str], bool]]:
+    """reado_isbn -> (known titles of the book, Open Library work linked by title)
+    for every book with catalog editions.
+
+    DNB editions are always found by title and author, Open Library editions only when
+    the work was linked by title (`openlibrary_title`). Such searches also find other
+    books of the same series ("Westwell - hot & cold" for "Westwell - Adam & Valerie"),
+    so their catalog titles are compared with these titles (see `subtitle_conflict`)."""
+    books: dict[str, tuple[list[str], bool]] = {}
+    for (
+        isbn13,
+        reado_url,
+        ol_source,
+        ol_title,
+        gb_title,
+        dnb_title,
+        authors_json,
+    ) in connection.execute(
+        """
+            SELECT rb.isbn13, rb.reado_url, br.source, ow.title, gbv.title, dl.title,
+                   COALESCE(dl.authors_json, gbv.authors_json)
+            FROM reado_books AS rb
+            LEFT JOIN bibliographic_resolutions AS br ON br.isbn13 = rb.isbn13
+            LEFT JOIN openlibrary_works AS ow ON ow.work_key = br.work_key
+            LEFT JOIN google_books_resolutions AS gbr ON gbr.isbn13 = rb.isbn13
+            LEFT JOIN google_books_volumes AS gbv ON gbv.volume_id = gbr.volume_id
+            LEFT JOIN dnb_lookups AS dl ON dl.isbn13 = rb.isbn13
+            WHERE rb.isbn13 IN (SELECT reado_isbn FROM catalog_editions)
+            """
+    ):
+        try:
+            authors = [str(author) for author in json.loads(authors_json or "[]")]
+        except (TypeError, ValueError):
+            authors = []
+        titles = [str(title) for title in (ol_title, gb_title, dnb_title) if title]
+        if slug := _slug_words(reado_url, authors):
+            titles.append(slug)
+        books[str(isbn13)] = (titles, ol_source == "openlibrary_title")
+    return books
+
+
+def get_edition_sources(connection: sqlite3.Connection) -> dict[tuple[str, str], str]:
+    """(reado_isbn, edition isbn) -> where the edition's ISBN came from."""
+    return {
+        (str(reado_isbn), str(isbn)): str(source)
+        for reado_isbn, isbn, source in connection.execute(
+            "SELECT reado_isbn, isbn, source FROM catalog_editions"
+        )
+    }
+
+
+def get_titled_editions(
+    connection: sqlite3.Connection,
+) -> list[tuple[str, str, str, str, list[str], str | None]]:
+    """(reado_isbn, isbn, source, catalog title, copy numbers, Merkliste status) of every
+    catalog edition with a known catalog title that is not rejected yet."""
+    return [
+        (
+            str(reado_isbn),
+            str(isbn),
+            str(source),
+            str(title),
+            str(numbers or "").split(),
+            None if status is None else str(status),
+        )
+        for reado_isbn, isbn, source, title, numbers, status in connection.execute(
+            """
+            SELECT reado_isbn, isbn, source, catalog_title, media_numbers, memorize_status
+            FROM catalog_editions
+            WHERE catalog_title IS NOT NULL
+              AND (memorize_status IS NULL OR memorize_status != 'other_title')
+            """
+        )
+    ]

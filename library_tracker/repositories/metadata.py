@@ -309,7 +309,7 @@ def get_dnb_lookup_candidates(
 ) -> list[tuple[str, str | None, list[str]]]:
     """Active wishlist books not yet looked up in the DNB, with any known title/authors.
 
-    Books without a catalog edition (e-books aside) that were looked up with an older
+    Books without a catalog edition (e-books and other books of a series aside) that were looked up with an older
     edition search are looked up again once."""
     rows = connection.execute(
         f"""
@@ -329,7 +329,10 @@ def get_dnb_lookup_candidates(
                   AND NOT EXISTS (
                       SELECT 1 FROM catalog_editions AS ce
                       WHERE ce.reado_isbn = rlm.isbn13
-                        AND (ce.memorize_status IS NULL OR ce.memorize_status != 'ebook')
+                        AND (
+                            ce.memorize_status IS NULL
+                            OR ce.memorize_status NOT IN ('ebook', 'other_title')
+                        )
                   )
               )
           )

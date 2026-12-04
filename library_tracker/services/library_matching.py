@@ -29,13 +29,16 @@ from library_tracker.progress import log
 from library_tracker.repositories.library_matches import (
     forget_editions_missing_from_merkliste,
     get_active_wishlist_lists,
+    get_book_titles,
     get_catalog_hits,
     get_edition_isbns,
+    get_edition_sources,
     get_edition_statuses,
     get_editions_to_memorize,
     get_match_states,
     get_recent_misses,
     get_searched_isbns,
+    get_titled_editions,
     get_wishlist_isbns_for_search,
     save_catalog_edition,
     save_catalog_search,
@@ -46,7 +49,7 @@ from library_tracker.repositories.matching import (
     get_wishlist_isbn_candidates,
     get_wishlist_metadata_states,
 )
-from library_tracker.titles import merkliste_title_key, strip_sort_markers
+from library_tracker.titles import merkliste_title_key, strip_sort_markers, subtitle_conflict
 
 # Catalog searches per book and run.
 PER_BOOK_SEARCH_LIMIT = 15
@@ -65,6 +68,42 @@ VOLUME_PATTERN = re.compile(r"\b(?:band|bd|vol|volume|teilband)\.?\s*\d+\b", re.
 
 def is_single_volume(title: str) -> bool:
     return VOLUME_PATTERN.search(title) is not None
+
+
+BookTitles = dict[str, tuple[list[str], bool]]
+
+
+def is_other_book(
+    books: BookTitles, reado_isbn: str, edition_isbn: str, source: str, catalog_title: str
+) -> bool:
+    """True when an alternative edition found by a title search is another book of the
+    same series ("Westwell - hot & cold" for "Westwell - Adam & Valerie").
+
+    Only editions from title searches are checked: DNB editions and Open Library
+    editions of a work linked by title. Editions of a work found by ISBN may be
+    translations with another subtitle and stay untouched."""
+    if edition_isbn == reado_isbn or source == "reado":
+        return False
+    titles, work_linked_by_title = books.get(reado_isbn, ([], False))
+    from_title_search = source == "dnb" or (
+        source.startswith("openlibrary") and work_linked_by_title
+    )
+    return from_title_search and subtitle_conflict(titles, catalog_title)
+
+
+def find_other_books(
+    connection: sqlite3.Connection,
+) -> list[tuple[str, str, str, list[str], str | None]]:
+    """Stored editions that turn out to be another book of the series (see
+    `is_other_book`): (reado_isbn, isbn, catalog title, copy numbers, status)."""
+    books = get_book_titles(connection)
+    return [
+        (reado_isbn, isbn, title, media_numbers, status)
+        for reado_isbn, isbn, source, title, media_numbers, status in get_titled_editions(
+            connection
+        )
+        if is_other_book(books, reado_isbn, isbn, source, title)
+    ]
 
 
 def _now() -> datetime:
@@ -302,12 +341,15 @@ def add_matches_to_merkliste(
     (same catalog record); without copy numbers the title is compared instead.
     Returns [(reado_isbn, catalog_title, status)] with status added/already_listed/failed/
     needs_review (an alternative edition that is a single volume of a multi-volume
-    edition, not added)/ebook (only e-books of the online branch, not added).
+    edition, not added)/ebook (only e-books of the online branch, not added)/
+    other_title (another book of the same series, found by a title search, not added).
     """
     known_titles = {merkliste_title_key(title) for title in existing_titles}
     known_media = set(existing_media_numbers)
     results: list[tuple[str, str, str]] = []
     with open_database() as connection:
+        books = get_book_titles(connection)
+        sources = get_edition_sources(connection)
         if known_media:
             # An edition that was added once but is gone from the Merkliste (deleted by
             # hand or by mistake) is added again. Skipped when the Merkliste read shows
@@ -333,6 +375,14 @@ def add_matches_to_merkliste(
                         listed = merkliste_title_key(title) in known_titles
                     if is_ebook_only(copies):
                         status = "ebook"  # e-books are never put on the Merkliste
+                    elif is_other_book(
+                        books,
+                        reado_isbn,
+                        edition_isbn,
+                        sources.get((reado_isbn, edition_isbn), ""),
+                        title,
+                    ):
+                        status = "other_title"
                     elif listed:
                         status = "already_listed"
                     elif memorize_url is None:
@@ -408,6 +458,8 @@ def _missing_category(
     statuses: list[str | None], searched: int, candidates: int
 ) -> MissingBookCategory | None:
     """Why a wishlist book is not on the Merkliste; None if it is (or will be)."""
+    # Other books of the same series do not count as found.
+    statuses = [status for status in statuses if status != "other_title"]
     if not statuses:
         return "searching" if searched < candidates else "not_found"
     if any(status in {"added", "already_listed"} for status in statuses):

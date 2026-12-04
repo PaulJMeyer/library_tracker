@@ -473,6 +473,25 @@ def test_search_work_returns_first_matching_title_and_author() -> None:
     assert params["author"] == "Jane Doe"
 
 
+def test_search_work_skips_other_books_of_the_series() -> None:
+    client = OpenLibraryClient("test@example.com")
+    payload: dict[str, object] = {
+        "docs": [
+            {"key": "/works/OL1W", "title": "Westwell - Hot & Cold", "author_name": ["Jane Doe"]},
+            {
+                "key": "/works/OL2W",
+                "title": "Westwell - Adam & Valerie",
+                "author_name": ["Jane Doe"],
+            },
+        ]
+    }
+    with patch.object(client.session, "get", return_value=make_response(payload)):
+        assert client.search_work("Westwell - Adam & Valerie", ["Jane Doe"]) == (
+            "OL2W",
+            "Westwell - Adam & Valerie",
+        )
+
+
 def test_search_work_returns_none_without_match() -> None:
     client = OpenLibraryClient("test@example.com")
     payload: dict[str, object] = {

@@ -15,7 +15,7 @@ from library_tracker.models import (
     OpenLibraryResolutionStatus,
     PrintStatus,
 )
-from library_tracker.titles import normalize_title
+from library_tracker.titles import normalize_title, subtitle_conflict
 
 OPENLIBRARY_BASE_URL = "https://openlibrary.org"
 OPENLIBRARY_SEARCH_URL = f"{OPENLIBRARY_BASE_URL}/search.json"
@@ -259,6 +259,7 @@ class OpenLibraryClient:
                 isinstance(key, str)
                 and isinstance(doc_title, str)
                 and titles_match(title, doc_title)
+                and not subtitle_conflict([title], doc_title)
                 and authors_match(authors, doc.get("author_name"))
             ):
                 return _normalize_work_key(key), doc_title
