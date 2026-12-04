@@ -12,6 +12,8 @@ dependencies = [
     "python-dotenv==1.2.2",
     "requests==2.34.2",
     "playwright==1.64.1",
+    # Time zone data for zoneinfo on Windows (Linux and macOS ship it).
+    "tzdata>=2024.1; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

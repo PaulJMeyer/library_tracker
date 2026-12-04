@@ -38,3 +38,18 @@ def merkliste_title_key(title: str) -> str:
     if len(words) > 1 and words[0] in LEADING_ARTICLES:
         words = words[1:]
     return " ".join(words) or stripped.casefold()
+
+
+NUMBER_PATTERN = re.compile(r"\d+")
+
+
+def book_key(title: str) -> tuple[str, tuple[str, ...]]:
+    """Same title (without subtitle and leading article) and same numbers (e.g.
+    'Band 2') means the same book, whatever the edition."""
+    return merkliste_title_key(title), tuple(NUMBER_PATTERN.findall(strip_sort_markers(title)))
+
+
+def book_key_text(title: str) -> str:
+    """`book_key` as one string, e.g. 'zeitmaschine|' or 'red rising teil|1'."""
+    title_key, numbers = book_key(title)
+    return f"{title_key}|{' '.join(numbers)}"

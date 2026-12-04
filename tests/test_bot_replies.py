@@ -16,6 +16,7 @@ def _stat(title: str, quota: float, free: bool) -> LoanStatistic:
         "days": 14,
         "loan_quota": quota,
         "unavailable_quota": 0.5,
+        "first_day": "2026-11-20",
         "last_day": "2026-12-01",
         "available_on_last_day": free,
     }

@@ -2,12 +2,21 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import re
 import sqlite3
+
+# Markers in front of a book ("• 🆕 ⭐ Titel") and the "seltene Chance" legend.
+MARKER_PATTERN = re.compile(r"^• (?:(?:🆕|⭐) )+", re.MULTILINE)
+RARE_LEGEND_PATTERN = re.compile(r"\n\n<i>⭐ [^\n]*</i>(?=\n|$)")
 
 
 def overview_fingerprint(message: str) -> str:
-    """Hash of the overview without its first line, which only holds the date."""
+    """Hash of the overview without its first line, which only holds the date.
+
+    The 🆕 and ⭐ markers and the ⭐ legend are left out, so a marker alone never
+    makes the overview count as changed."""
     body = message.split("\n", 1)[1] if "\n" in message else ""
+    body = RARE_LEGEND_PATTERN.sub("", MARKER_PATTERN.sub("• ", body))
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 

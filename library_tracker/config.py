@@ -74,6 +74,11 @@ def require_env(name: str) -> str:
 SECOND_WISHLIST_NAME_ENV_VAR = "READO_SECOND_WISHLIST_NAME"
 
 
+def second_wishlist_owner() -> str | None:
+    """Name of the second wishlist's owner (READO_SECOND_WISHLIST_NAME), if set."""
+    return os.getenv(SECOND_WISHLIST_NAME_ENV_VAR, "").strip() or None
+
+
 def second_wishlist_heading() -> str:
     """Telegram heading for the second wishlist, e.g. 'Von Paulas Wunschliste:'.
 
@@ -104,3 +109,50 @@ TELEGRAM_CHAT_ID_ENV_VAR = "TELEGRAM_CHAT_ID"
 
 def get_telegram_settings() -> tuple[str, str]:
     return require_env(TELEGRAM_TOKEN_ENV_VAR), require_env(TELEGRAM_CHAT_ID_ENV_VAR)
+
+
+# "Seltene Chance" marker in the Telegram overview: a book is marked when on at
+# least RARE_CHANCE_MIN_QUOTA of the observed days no copy was free, and only once
+# it has been observed for RARE_CHANCE_MIN_DAYS days (default 28 = 4 weeks).
+RARE_CHANCE_MIN_DAYS_ENV_VAR = "RARE_CHANCE_MIN_DAYS"
+RARE_CHANCE_MIN_QUOTA_ENV_VAR = "RARE_CHANCE_MIN_QUOTA"
+RARE_CHANCE_DEFAULT_MIN_DAYS = 28
+RARE_CHANCE_DEFAULT_MIN_QUOTA = 0.75
+
+
+def rare_chance_settings() -> tuple[int, float]:
+    """(minimum days of data, minimum share of days without a free copy).
+
+    The quota may be given as 0.75 or as 75 (percent)."""
+    days_text = os.getenv(RARE_CHANCE_MIN_DAYS_ENV_VAR, "").strip()
+    quota_text = os.getenv(RARE_CHANCE_MIN_QUOTA_ENV_VAR, "").strip().rstrip("%")
+    try:
+        days = int(days_text) if days_text else RARE_CHANCE_DEFAULT_MIN_DAYS
+        quota = float(quota_text.replace(",", ".")) if quota_text else RARE_CHANCE_DEFAULT_MIN_QUOTA
+    except ValueError as error:
+        raise ConfigurationError(
+            f"{RARE_CHANCE_MIN_DAYS_ENV_VAR} must be a whole number of days and "
+            f"{RARE_CHANCE_MIN_QUOTA_ENV_VAR} a share such as 0.75."
+        ) from error
+    if quota > 1:
+        quota /= 100
+    return max(days, 0), quota
+
+
+# Weekly Telegram summary: ISO weekday of the report (1 = Monday ... 7 = Sunday,
+# 0 = no weekly report). The daily run sends it on that day.
+WEEKLY_REPORT_WEEKDAY_ENV_VAR = "WEEKLY_REPORT_WEEKDAY"
+WEEKLY_REPORT_DEFAULT_WEEKDAY = 7
+# Report days follow the local date, not the runner's UTC date.
+LOCAL_TIMEZONE = "Europe/Berlin"
+
+
+def weekly_report_weekday() -> int:
+    text = os.getenv(WEEKLY_REPORT_WEEKDAY_ENV_VAR, "").strip()
+    if not text:
+        return WEEKLY_REPORT_DEFAULT_WEEKDAY
+    if not text.isdigit() or int(text) > 7:
+        raise ConfigurationError(
+            f"{WEEKLY_REPORT_WEEKDAY_ENV_VAR} must be 1 (Monday) to 7 (Sunday), or 0 for none."
+        )
+    return int(text)

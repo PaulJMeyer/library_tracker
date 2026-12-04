@@ -4,6 +4,7 @@ import sqlite3
 
 from library_tracker.config import ACTIVE_WISHLIST_ISBNS_SQL, WISHLIST_TYPES_SQL
 from library_tracker.models import LibraryIsbnCandidateSource
+from library_tracker.titles import book_key_text
 
 
 def get_recent_misses(connection: sqlite3.Connection, since: str) -> set[str]:
@@ -271,3 +272,32 @@ def save_edition_memorize_result(
             """,
             (status, catalog_title, checked_at, reado_isbn, isbn),
         )
+
+
+def get_wishlist_owners(connection: sqlite3.Connection) -> dict[str, frozenset[str]]:
+    """Wishlists (`wishlist`, `second_wishlist`) behind each catalog title, keyed by
+    `book_key_text`. Wishlists that have the book now count; for a book that is on
+    no wishlist any more (e.g. removed from the Merkliste), the ones it was on."""
+    memberships: dict[str, tuple[set[str], set[str]]] = {}
+    for isbn13, list_type, is_active in connection.execute(
+        f"""
+        SELECT isbn13, list_type, is_active FROM reado_list_memberships
+        WHERE list_type IN {WISHLIST_TYPES_SQL}
+        """
+    ):
+        active, ever = memberships.setdefault(str(isbn13), (set(), set()))
+        ever.add(str(list_type))
+        if is_active:
+            active.add(str(list_type))
+
+    owners: dict[str, set[str]] = {}
+    for title, isbn13 in connection.execute(
+        """
+        SELECT catalog_title, reado_isbn FROM library_matches WHERE catalog_title IS NOT NULL
+        UNION
+        SELECT catalog_title, reado_isbn FROM catalog_editions WHERE catalog_title IS NOT NULL
+        """
+    ):
+        active, ever = memberships.get(str(isbn13), (set(), set()))
+        owners.setdefault(book_key_text(str(title)), set()).update(active or ever)
+    return {key: frozenset(lists) for key, lists in owners.items() if lists}
