@@ -283,7 +283,7 @@ All Bremen-specific HTML parsing lives in one place:
 - copy/status parsing
 - title parsing
 - account/loan parsing
-- catalog-hit URL detection
+- catalog-hit URL detection (every hit of a list: hits share the search `identifier` and differ by `curPos`)
 
 Parsing functions are deterministic and do not issue network requests.
 
@@ -388,12 +388,12 @@ Orchestrates cached external metadata work:
 - direct catalog search for one ISBN
 - prioritized matching for one active READO wishlist book
 - `match_wishlist_books`: incremental search for all editions of all wishlist books (15 new ISBNs per book and run, books without a hit first, at most 150 ISBNs per run for further editions, recheck misses after 30 days)
-- `add_matches_to_merkliste`: open each found edition's catalog hit and follow only its "in die Merkliste" link; skips catalog records already on the Merkliste (copy numbers, title as fallback) and e-book-only records (status `ebook`). English editions are only added when the catalog has no other edition that is not e-book only; once an edition turns out to be e-book only, the English editions of that book are tried in the same run. Before adding, editions marked `added`/`already_listed` whose copy numbers are no longer on the Merkliste are reset, so they are added again
+- `add_matches_to_merkliste`: open each found edition's catalog hit and follow only its "in die Merkliste" link; skips catalog records already on the Merkliste (copy numbers, title as fallback) and e-book-only records (status `ebook`); of several hits for one ISBN the first that is not e-book only is used (`_printed_hit`). English editions are only added when the catalog has no other edition that is not e-book only; once an edition turns out to be e-book only, the English editions of that book are tried in the same run. Before adding, editions marked `added`/`already_listed` whose copy numbers are no longer on the Merkliste are reset, so they are added again
 - `build_match_report`: diagnostic report from stored state
 
 ### `services/merkliste_cleanup.py`
 
-Removes e-book-only entries (online branch) from the Merkliste, and books that are on a finished READO list (TBR, reading, completed, abandoned) and not on the wishlist from the Merkliste. It removes every edition: Merkliste entries matching a stored catalog title or copy number of any found edition, otherwise it uses one catalog search per book (30 per run). Each book is checked once (`merkliste_removals`); failed removals are retried, and a book that returns to a wishlist is put on the Merkliste again and can be removed again later. Entries that belong to a book still on a wishlist are never removed. `LibraryClient.remove_entries()` deletes each entry from a freshly loaded Merkliste page that still shows it (named by its own checkbox field on that page) and then reads the Merkliste again, each delete and the final check in a new OPAC session; Merkliste pages are always requested by explicit position (`methodToCall=pos&curPos=N`), because `methodToCall=show` returns the page viewed last, not the first one; it returns True only when the entries are gone, because the OPAC also answers ignored deletes with HTTP 200. If other entries disappeared as well, it raises an error, so the run reports a failed removal.
+Removes e-book-only entries (online branch) from the Merkliste, and books that are on a finished READO list (TBR, reading, completed, abandoned) and not on the wishlist from the Merkliste. It removes every edition: Merkliste entries matching a stored catalog title or copy number of any found edition, otherwise it uses one catalog search per book (30 per run). Each book is checked once (`merkliste_removals`); failed removals are retried, and a book that returns to a wishlist is put on the Merkliste again and can be removed again later. Entries that belong to a book still on a wishlist are never removed. `LibraryClient.remove_entries()` deletes each entry from a freshly loaded Merkliste page that still shows it (named by its own checkbox field on that page, which is opened again right before the delete because the OPAC only deletes from the page shown last) and then reads the Merkliste again, each delete and the final check in a new OPAC session; Merkliste pages are always requested by explicit position (`methodToCall=pos&curPos=N`), because `methodToCall=show` returns the page viewed last, not the first one; it returns True only when the entries are gone, because the OPAC also answers ignored deletes with HTTP 200. If other entries disappeared as well, it raises an error, so the run reports a failed removal.
 
 ### `services/loan_statistics.py`
 
@@ -401,7 +401,7 @@ Computes the loan quota per Merkliste title from the daily copy statuses (`loan-
 
 ### `services/weekly_report.py`
 
-Builds the weekly summary (`WeeklyReport`) of the 7 days ending today from the database only: Merkliste changes, books that became free or loaned (state today compared with the last day before the week; books new this week or no longer on the Merkliste are left out), ⭐ chances that were free on a day of the week, the three most loaned titles, current loans (when the daily run passes them) and status counts. `weekly_report_due()` decides whether the daily run sends it: on the report weekday (`WEEKLY_REPORT_WEEKDAY`, default Sunday), the first one on the next run, a missed one on the next run, at most one a day. `output.format_weekly_report()` turns it into the Telegram message; `sync --telegram` sends it after the overview and only logs a failure.
+Builds the weekly summary (`WeeklyReport`) of the 7 days ending today from the database only: Merkliste changes, books that became free or loaned (state today compared with the last day before the week; books new this week or no longer on the Merkliste are left out), ⭐ chances that were free on a day of the week (books free only outside the Zentralbibliothek listed in `orderable_only`, shown as "(bestellbar)"), the three most loaned books (`most_loaned_books`: all editions together, quota over all observed days), current loans (when the daily run passes them) and status counts. `weekly_report_due()` decides whether the daily run sends it: on the report weekday (`WEEKLY_REPORT_WEEKDAY`, default Sunday), the first one on the next run, a missed one on the next run, at most one a day. `output.format_weekly_report()` turns it into the Telegram message; `sync --telegram` sends it after the overview and only logs a failure.
 
 ### `services/sync.py`
 

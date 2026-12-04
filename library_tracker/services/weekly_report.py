@@ -11,7 +11,8 @@ from collections import defaultdict
 from collections.abc import Iterable
 
 from library_tracker.config import rare_chance_settings
-from library_tracker.models import DailyCopyStatus, Loan, WeeklyLoan, WeeklyReport
+from library_tracker.models import DailyCopyStatus, Loan, LoanStatistic, WeeklyLoan, WeeklyReport
+from library_tracker.parsers.library import CENTRAL_BRANCH_KEYWORD
 from library_tracker.repositories.availability import get_daily_copy_statuses
 from library_tracker.repositories.library_matches import get_wishlist_owners
 from library_tracker.repositories.status import get_database_status
@@ -94,6 +95,40 @@ def availability_changes(
     return sorted(became_available), sorted(became_unavailable)
 
 
+def orderable_only(rows: list[DailyCopyStatus], titles: list[str], day: datetime.date) -> list[str]:
+    """Those of `titles` that are free on `day` only outside the Zentralbibliothek,
+    i.e. "Bestellbar" in the daily overview, not "Ausleihbar"."""
+    central = {
+        book_key_text(row["title"])
+        for row in rows
+        if row["day"] == day.isoformat()
+        and row["status"] == "ausleihbar"
+        and CENTRAL_BRANCH_KEYWORD in row["branch"]
+        and counts_for_loan_quota(row)
+    }
+    return [title for title in titles if book_key_text(title) not in central]
+
+
+def most_loaned_books(
+    rows: list[DailyCopyStatus], since: str, count: int = MOST_LOANED_COUNT
+) -> list[LoanStatistic]:
+    """Books with the highest loan quota over all observed days (loans usually last
+    several weeks, so one week alone would show many books at 100 %).
+
+    All editions of a book count together, under the title seen first, so a book is
+    listed once. Only books still observed this week, with at least a week of data."""
+    first_title: dict[str, str] = {}
+    by_book: list[DailyCopyStatus] = []
+    for row in rows:
+        title = first_title.setdefault(book_key_text(row["title"]), row["title"])
+        by_book.append({**row, "title": title})
+    return [
+        stat
+        for stat in compute_loan_statistics(by_book, min_days=WEEK_DAYS)
+        if stat["last_day"] >= since and stat["loan_quota"] > 0
+    ][:count]
+
+
 def rare_chances_of_week(
     rows: list[DailyCopyStatus],
     start: datetime.date,
@@ -139,11 +174,7 @@ def build_weekly_report(
     rows = get_daily_copy_statuses(connection)
     became_available, became_unavailable = availability_changes(rows, start, today)
     min_days, min_quota = rare_chance_settings()
-    most_loaned = [
-        stat
-        for stat in compute_loan_statistics(rows, min_days=WEEK_DAYS)
-        if stat["last_day"] >= since and stat["loan_quota"] > 0
-    ][:MOST_LOANED_COUNT]
+    most_loaned = most_loaned_books(rows, since)
     status = get_database_status(connection)
     runs, runs_with_warnings = count_sync_runs_since(connection, since)
     return {
@@ -154,6 +185,7 @@ def build_weekly_report(
         "removed_titles": get_removed_titles_since(connection, since),
         "became_available": became_available,
         "became_unavailable": became_unavailable,
+        "orderable_only": orderable_only(rows, became_available, today),
         "most_loaned": most_loaned,
         "rare_chances": rare_chances_of_week(
             rows, start, today, min_days=min_days, min_unavailable_quota=min_quota

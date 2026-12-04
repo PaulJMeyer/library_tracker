@@ -95,6 +95,11 @@ class LibraryClient:
         read by explicit position (see _wishlist_page_url), so an entry further
         down never wrongly counts as gone.
 
+        The OPAC only deletes from the Merkliste page the session shows at that
+        moment: after reading all pages that is the last one, so an entry on an
+        earlier page stayed (checked in a guest session, 2026-12-04). The entry's
+        page is therefore opened again right before its delete.
+
         Raises LibraryClientError when other entries disappeared as well."""
         if not uuids:
             return True
@@ -107,6 +112,7 @@ class LibraryClient:
                 for position, entry in enumerate(page["entries"]):
                     if entry["uuid"] == uuid:
                         field = entry.get("field") or f"selectedMemListentries[{position}]"
+                        _get(self.session, self._wishlist_page_url(int(page["cur_pos"])))
                         self._delete_entry(page, field, uuid)
         self._relogin()
         remaining = {

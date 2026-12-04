@@ -1,6 +1,6 @@
 # Library Tracker Roadmap
 
-**Current milestone:** base version complete (November 2026), extended until 28 November 2026 by a second READO wishlist, all editions on the Merkliste, Telegram only on changes and a code cleanup; December 2026: loan statistics, `status`, ruff in CI, an offline demo mode, the ⭐ "seltene Chance" marker and a weekly Telegram summary; P1 complete.
+**Current milestone:** base version complete (November 2026), extended until 28 November 2026 by a second READO wishlist, all editions on the Merkliste, Telegram only on changes and a code cleanup; December 2026: loan statistics, `status`, ruff in CI, an offline demo mode, the ⭐ "seltene Chance" marker and a weekly Telegram summary; P1 complete and fine-tuned (4 December: e-book removal fixed).
 The daily run in the private runner reads READO, matches wishlist books against the Bremen catalog, keeps the library Merkliste in sync and sends a Telegram overview.
 
 ## Done
@@ -36,6 +36,8 @@ The daily run in the private runner reads READO, matches wishlist books against 
 - [x] the warning about failed Merkliste removals names the titles, and the run log says whether the library ignored the delete or other entries vanished
 - [x] wishlist editions that disappeared from the Merkliste (deleted by hand or by mistake) are added again on the next run
 - [x] an e-book-only edition no longer keeps an English print edition off the Merkliste (English editions are only skipped when another non-e-book edition is in the catalog)
+- [x] Merkliste entries on earlier pages are really deleted: the OPAC only deletes from the page the session shows at that moment (after reading all pages that was the last one), so the entry's page is opened again right before its delete (e-books kept failing to be removed)
+- [x] every hit of a catalog search is seen, not only the first (all hits of one list share the search identifier); when an ISBN finds a print record and an e-book, the print record goes on the Merkliste
 - [x] Telegram overview with available and orderable titles (with page counts), added and removed titles plus warnings
 - [x] Merkliste re-read in a fresh library session after adding or removing entries (the old session only returned the first page)
 - [x] Merkliste pages are read by explicit position: the OPAC's "show" returns the page viewed last, so after availability pages or a delete the read stopped early (the check after a removal saw 0 of 78 entries and warned although the delete had worked)
@@ -60,6 +62,7 @@ Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `comman
 
 - [x] send only when something changed (`--always` to force)
 - [x] short weekly summary (`weekly-report`; sent by the daily run on Sundays, the first one on the next run; `WEEKLY_REPORT_WEEKDAY` changes the day, `0` turns it off): Merkliste changes, books that became available or loaned, ⭐ chances of the week, most loaned titles, current loans, wishlist and run status
+- [x] weekly summary fine-tuning: most loaned titles counted per book (all editions together, over all observed days), "(bestellbar)" behind books free only outside the Zentralbibliothek, due dates as "08.12.", singular/plural for new books and open ISBNs, "Noch … ISBNs zu suchen" left out when nothing is open
 - [x] mark titles that are new in the overview since the last sent message (🆕; also when a book moves from Bestellbar to Ausleihbar; the marker alone does not trigger a resend)
 - [x] easier to read: one short line per book (no shelf or branch, subtitle dropped), sorted by page count, shortest first
 - [x] "seltene Chance" ⭐: mark titles that are usually unavailable but available today (no free copy on at least 75 % of the observed days, all editions counted together); only for books with at least 4 weeks of data (`RARE_CHANCE_MIN_DAYS`, `RARE_CHANCE_MIN_QUOTA`); the marker alone does not trigger a resend
