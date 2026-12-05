@@ -121,8 +121,7 @@ def _memorize_page(cur_pos: str, uuids: list[str]) -> MemorizePage:
     }
 
 
-def _fresh_clients() -> LibraryClient:
-    return LibraryClient(Mock(spec=requests.Session), "fresh")
+DELETED = response("<p>Einträge wurden gelöscht</p>")
 
 
 def test_remove_entries_does_nothing_without_entries() -> None:
@@ -138,13 +137,15 @@ def test_remove_entries_deletes_from_the_current_page_and_checks_the_result() ->
     after_a = [_memorize_page("1", ["x", "b"])]  # b moved up to the first page
     after_b = [_memorize_page("1", ["x"])]
     with (
-        patch.object(client, "get_all_memorize_pages", side_effect=[before, after_a, after_b]),
-        patch("library_tracker.clients.library._get", return_value=response()) as get,
-        patch.object(LibraryClient, "login", side_effect=_fresh_clients) as login,
+        patch.object(
+            client, "get_all_memorize_pages", side_effect=[before, after_a, after_b, after_b]
+        ),
+        patch("library_tracker.clients.library._get", return_value=DELETED) as get,
+        patch.object(LibraryClient, "login") as login,
     ):
         assert client.remove_entries(["a", "b"]) is True
-    # One new session per delete and one for the check.
-    assert login.call_count == 3
+    # Checkbox values only exist in the session that read the Merkliste: no new login.
+    login.assert_not_called()
     calls = get.call_args_list
     deletes = [call.kwargs["params"] for call in calls if call.kwargs.get("params")]
     # The OPAC only deletes from the page shown last, so each entry's page is opened
@@ -163,9 +164,12 @@ def test_remove_entries_raises_when_other_entries_disappear() -> None:
     before = [_memorize_page("1", ["x", "a"])]
     wrong_one_gone = [_memorize_page("1", ["a"])]
     with (
-        patch.object(client, "get_all_memorize_pages", side_effect=[before, wrong_one_gone]),
-        patch("library_tracker.clients.library._get", return_value=response()),
-        patch.object(LibraryClient, "login", side_effect=_fresh_clients),
+        patch.object(
+            client,
+            "get_all_memorize_pages",
+            side_effect=[before, wrong_one_gone, wrong_one_gone],
+        ),
+        patch("library_tracker.clients.library._get", return_value=DELETED),
         pytest.raises(LibraryClientError, match="1 andere"),
     ):
         client.remove_entries(["a"])
@@ -177,19 +181,19 @@ def test_remove_entries_reports_a_delete_the_opac_ignored() -> None:
     with (
         patch.object(client, "get_all_memorize_pages", return_value=still_there),
         patch("library_tracker.clients.library._get", return_value=response(status=200)),
-        patch.object(LibraryClient, "login", side_effect=_fresh_clients),
     ):
         assert client.remove_entries(["a"]) is False
 
 
-def test_remove_entries_skips_entries_that_are_already_gone() -> None:
+def test_remove_entries_fails_for_a_checkbox_value_this_session_does_not_show() -> None:
+    # After a new login every entry has a new checkbox value; the old value is not
+    # proof that the entry is gone (daily run of 2026-12-05).
     client = LibraryClient(Mock(spec=requests.Session), "csid")
     with (
         patch.object(client, "get_all_memorize_pages", return_value=[_memorize_page("1", ["x"])]),
         patch("library_tracker.clients.library._get") as get,
-        patch.object(LibraryClient, "login", side_effect=_fresh_clients),
     ):
-        assert client.remove_entries(["a"]) is True
+        assert client.remove_entries(["a"]) is False
     get.assert_not_called()
 
 
@@ -272,9 +276,8 @@ def test_remove_entries_opens_the_page_of_an_entry_further_down() -> None:
     before = [_memorize_page("1", ["x"]), _memorize_page("11", ["a"])]
     after = [_memorize_page("1", ["x"])]
     with (
-        patch.object(client, "get_all_memorize_pages", side_effect=[before, after]),
-        patch("library_tracker.clients.library._get", return_value=response()) as get,
-        patch.object(LibraryClient, "login", side_effect=_fresh_clients),
+        patch.object(client, "get_all_memorize_pages", side_effect=[before, after, after]),
+        patch("library_tracker.clients.library._get", return_value=DELETED) as get,
     ):
         assert client.remove_entries(["a"]) is True
     first, delete = get.call_args_list

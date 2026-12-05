@@ -49,6 +49,12 @@ def _hit(title: str) -> str:
         (["Altes Land: Eine Familiengeschichte"], "Altes Land - Roman", False),
         (["Red Rising - Das dunkle Zeitalter"], "Red Rising - Das dunkle Zeitalter, Teil 1", False),
         (["Dark Age"], "Red Rising - Das dunkle Zeitalter", False),  # other main title
+        # A numbered later part with its own name is not the first book of a series.
+        (["Red Rising", "red rising"], "Red Rising - Zeitalter des Lichts, 1", True),
+        (["Red Rising"], "Red Rising - Das dunkle Zeitalter, Teil 2", True),
+        (["Red Rising"], "Red Rising - Band 1", False),  # only a volume number
+        (["Westwell - Adam & Valerie"], "Westwell - Adam & Valerie, Band 1", False),
+        (["Nexus"], "Nexus : eine kurze Geschichte der Informationsnetzwerke", False),
         # One known title naming the same book is enough.
         (
             ["Westwell", "westwell adam valerie", "Westwell - Adam & Valerie"],

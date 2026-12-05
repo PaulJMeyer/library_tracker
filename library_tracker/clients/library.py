@@ -32,6 +32,10 @@ EXEMPLAR_TAB_URL = urljoin(
 CATALOG_SEARCH_URL = urljoin(LIBRARY_BASE_URL, "/webOPACClient/search.do")
 
 
+# Shown by the OPAC after a delete that worked; missing when it ignored the request.
+DELETE_CONFIRMATION = "Einträge wurden gelöscht"
+
+
 class LibraryClientError(RuntimeError):
     """Raised when the Bremen library catalog cannot be used reliably."""
 
@@ -85,36 +89,37 @@ class LibraryClient:
     def remove_entries(self, uuids: list[str]) -> bool:
         """Delete Merkliste entries and check afterwards that they are really gone.
 
-        The OPAC answers every delete request with HTTP 200, also when it ignored
-        it (for example because the session is no longer on that Merkliste page).
-        So each entry is deleted from a freshly loaded page that still shows it,
-        named by its own checkbox field on that page, and the result is the state
-        of the Merkliste after the deletes, not the status code.
+        Works like deleting by hand: open the Merkliste page that shows the entry,
+        tick its checkbox and press "löschen"; the OPAC then answers "Einträge wurden
+        gelöscht".
 
-        Every delete and the final check run in a new OPAC session, and pages are
-        read by explicit position (see _wishlist_page_url), so an entry further
-        down never wrongly counts as gone.
+        The checkbox values (`uuids`) only exist in the OPAC session that read the
+        Merkliste: after a new login every entry has a new value (daily run of
+        2026-12-05: nothing was deleted and all 78 other entries counted as gone).
+        So everything runs in this client's current session, the one that read
+        the Merkliste, and never after a new login. An entry this session does not
+        show counts as not removed and is retried by the next run.
 
         The OPAC only deletes from the Merkliste page the session shows at that
-        moment: after reading all pages that is the last one, so an entry on an
-        earlier page stayed (checked in a guest session, 2026-12-04). The entry's
-        page is therefore opened again right before its delete.
+        moment, so the entry's page is opened right before its delete, and pages are
+        read by explicit position (see _wishlist_page_url). Each entry is named by
+        its own checkbox field on the page it is on now, as entries move up after
+        a delete.
 
         Raises LibraryClientError when other entries disappeared as well."""
         if not uuids:
             return True
-        before: set[str] = set()
+        pages = self.get_all_memorize_pages()
+        before = {entry["uuid"] for page in pages for entry in page["entries"]}
         for uuid in uuids:
-            self._relogin()
+            located = _find_entry(pages, uuid)
+            if located is None:
+                continue
+            page, field = located
+            _get(self.session, self._wishlist_page_url(int(page["cur_pos"])))
+            if DELETE_CONFIRMATION not in self._delete_entry(page, field, uuid):
+                continue
             pages = self.get_all_memorize_pages()
-            before.update(entry["uuid"] for page in pages for entry in page["entries"])
-            for page in pages:
-                for position, entry in enumerate(page["entries"]):
-                    if entry["uuid"] == uuid:
-                        field = entry.get("field") or f"selectedMemListentries[{position}]"
-                        _get(self.session, self._wishlist_page_url(int(page["cur_pos"])))
-                        self._delete_entry(page, field, uuid)
-        self._relogin()
         remaining = {
             entry["uuid"] for page in self.get_all_memorize_pages() for entry in page["entries"]
         }
@@ -123,9 +128,9 @@ class LibraryClient:
             raise LibraryClientError(
                 f"Beim Löschen sind {len(lost)} andere Merkliste-Einträge verschwunden."
             )
-        return remaining.isdisjoint(uuids)
+        return set(uuids) <= before and remaining.isdisjoint(uuids)
 
-    def _delete_entry(self, page: MemorizePage, field: str, uuid: str) -> None:
+    def _delete_entry(self, page: MemorizePage, field: str, uuid: str) -> str:
         params = {
             "methodToCall": "deleteSelectedEntries",
             "selectedMemorizeList": page["selected_memorize_list"],
@@ -134,7 +139,7 @@ class LibraryClient:
             "CSId": page["cs_id"],
             field: uuid,
         }
-        _get(self.session, WISHLIST_URL, params=params)
+        return _get(self.session, WISHLIST_URL, params=params).text
 
     def get_availability_pages(self, availability_link: str) -> tuple[str, str]:
         """(title page with details such as the extent, copies tab) of one Merkliste entry."""
@@ -209,6 +214,15 @@ class LibraryClient:
         # viewed last (after availability pages or a delete that can be the last page),
         # so reading stopped early and entries further up counted as missing.
         return f"{WISHLIST_URL}?methodToCall=pos&curPos={cur_pos}"
+
+
+def _find_entry(pages: list[MemorizePage], uuid: str) -> tuple[MemorizePage, str] | None:
+    """(page, checkbox field) of the entry with this checkbox value, or None."""
+    for page in pages:
+        for position, entry in enumerate(page["entries"]):
+            if entry["uuid"] == uuid:
+                return page, entry.get("field") or f"selectedMemListentries[{position}]"
+    return None
 
 
 def _get(

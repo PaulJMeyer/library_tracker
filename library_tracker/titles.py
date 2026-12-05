@@ -91,6 +91,13 @@ GENERIC_SUBTITLE_WORDS = frozenset(
     }
 )
 TITLE_SEPARATOR = re.compile(r"\s[:\-–]\s|:")
+# Words that only count volumes ("Teil 2", "Band 1") and name no book of a series.
+VOLUME_WORDS = frozenset({"teil", "band", "bd", "buch", "folge", "vol", "volume", "book", "part"})
+
+
+def _names_a_book(words: set[str]) -> set[str]:
+    """Subtitle words that name a book, without numbers and volume words."""
+    return {word for word in words if not word.isdigit() and word not in VOLUME_WORDS}
 
 
 def _words(text: str) -> list[str]:
@@ -101,7 +108,9 @@ def _same_book_after_main_title(wanted: str, found: str) -> bool | None:
     """Whether `wanted` names the same book as `found` after their common main title.
 
     None when that cannot be told: different main titles (e.g. a translation),
-    no subtitle on one side, or only a generic subtitle ("Roman")."""
+    no subtitle on one side, or only a generic subtitle ("Roman"). A found title
+    whose subtitle names a numbered part of the series ("Zeitalter des Lichts, 1")
+    is another book when the wanted title is only the main title ("Red Rising")."""
     parts = TITLE_SEPARATOR.split(strip_sort_markers(found), maxsplit=1)
     if len(parts) < 2:
         return None
@@ -111,6 +120,14 @@ def _same_book_after_main_title(wanted: str, found: str) -> bool | None:
     if not main or wanted_words[: len(main)] != main:
         return None
     wanted_rest = set(wanted_words[len(main) :]) - GENERIC_SUBTITLE_WORDS
+    if (
+        not _names_a_book(wanted_rest)
+        and _names_a_book(found_rest)
+        and any(word.isdigit() for word in found_rest)
+    ):
+        # "Red Rising - Zeitalter des Lichts, 1" for the wanted "Red Rising": a later
+        # numbered part of the series with its own name, not the first book.
+        return False
     if not found_rest or not wanted_rest:
         return None
     return found_rest <= wanted_rest or wanted_rest <= found_rest

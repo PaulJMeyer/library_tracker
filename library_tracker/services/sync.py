@@ -149,8 +149,9 @@ def run_library_steps(
     if report.scrape is None:
         return
 
-    # Removing before adding: the cleanup works on the Merkliste as just read, and
-    # each removal runs in its own fresh OPAC session (see LibraryClient.remove_entries).
+    # Removing before adding: the cleanup works on the Merkliste as just read, in the
+    # same OPAC session, because the entries' checkbox values change with every login
+    # (see LibraryClient.remove_entries).
     scrape = report.scrape
     removals = report.step(
         "Merkliste aufräumen", lambda: clean_up_merkliste(scrape["entries"], library)
