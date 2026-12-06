@@ -227,6 +227,74 @@ def test_removes_every_edition_of_a_finished_book(db: Path) -> None:
     assert [call.args[0] for call in client.remove_entries.call_args_list] == [["u1"], ["u2"]]
 
 
+def test_book_removed_from_the_own_wishlist_is_removed_with_every_edition(db: Path) -> None:
+    """Deleted from the wishlist in READO, on no other list: no longer wanted. Another
+    edition on a finished list does not keep it (it was checked while the wishlist
+    still protected the entries)."""
+    from library_tracker.repositories.library_matches import (
+        save_catalog_edition,
+        save_edition_memorize_result,
+    )
+    from library_tracker.services.merkliste_cleanup import remove_finished_from_merkliste
+
+    connection = get_connection(db)
+    _add_book(connection, "9786666666666", "wishlist")
+    for isbn, title, numbers in (
+        ("9783000000006", "Klassiker", ["M6"]),
+        ("9783000000007", "Klassiker - Graphic Novel", ["M7"]),
+    ):
+        save_catalog_edition(connection, "9786666666666", isbn, "dnb", "now")
+        save_edition_memorize_result(
+            connection, "9786666666666", isbn, "added", title, numbers, "now"
+        )
+    connection.close()
+    client = Mock(spec=LibraryClient)
+    client.remove_entries.return_value = True
+    entries: list[MerklisteEntry] = [
+        {"title": "Klassiker", "uuid": "u6", "page": PAGE, "media_numbers": ["M6"]},
+        {"title": "Klassiker - Graphic Novel", "uuid": "u7", "page": PAGE, "media_numbers": ["M7"]},
+    ]
+    remove_finished_from_merkliste(entries, client, lookup_limit=0, progress=lambda _: None)
+    client.remove_entries.assert_not_called()  # still on the wishlist
+
+    connection = get_connection(db)
+    connection.execute(
+        "UPDATE reado_list_memberships SET is_active = 0 WHERE isbn13 = '9786666666666'"
+    )
+    connection.commit()
+    connection.close()
+
+    results = remove_finished_from_merkliste(
+        entries, client, lookup_limit=0, progress=lambda _: None
+    )
+
+    assert ("9786666666666", "Klassiker", "removed") in results
+    assert ("9786666666666", "Klassiker - Graphic Novel", "removed") in results
+
+
+def test_emptied_wishlist_does_not_wipe_the_merkliste(db: Path) -> None:
+    """A wishlist without any book rather means a failed load: nothing is removed."""
+    from library_tracker.services.merkliste_cleanup import remove_finished_from_merkliste
+
+    connection = get_connection(db)
+    save_library_match(connection, "9783333333333", "9783333333333", "reado", "now")
+    save_memorize_result(connection, "9783333333333", "added", "Wunschbuch", "now")
+    connection.execute(
+        "UPDATE reado_list_memberships SET is_active = 0 WHERE list_type = 'wishlist'"
+    )
+    connection.commit()
+    connection.close()
+    client = Mock(spec=LibraryClient)
+    client.remove_entries.return_value = True
+
+    results = remove_finished_from_merkliste(
+        [_entry("Wunschbuch", "u3")], client, lookup_limit=0, progress=lambda _: None
+    )
+
+    assert all(isbn != "9783333333333" for isbn, _, _ in results)
+    client.remove_entries.assert_not_called()
+
+
 def test_removes_ebook_entries() -> None:
     from library_tracker.services.merkliste_cleanup import remove_ebooks_from_merkliste
 
