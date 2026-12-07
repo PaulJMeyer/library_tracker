@@ -61,7 +61,7 @@ could only send messages. A small Cloudflare Worker (free tier)
 
 - [x] starts the daily workflow on time via `workflow_dispatch` (replaces the GitHub `schedule`; 03:17 Berlin in summer and winter)
 - [x] receives Telegram messages through a webhook (only from the configured chat ID, with a secret token)
-- [x] starts a GitHub workflow for each command, which answers in Telegram (about 1–2 minutes): `/status`, `/top N`, `/fehlend` (wishlist books not on the Merkliste), `/lauf` (daily run now), `/hilfe`
+- [x] starts a GitHub workflow for each command, which answers in Telegram (about 1–2 minutes): `/status`, `/top N`, `/fehlend` (wishlist books not on the Merkliste), `/bestellen` (free branch orders with buttons), `/lauf` (daily run now), `/hilfe`
 
 Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `command.yml` in the private runner.
 
@@ -91,7 +91,7 @@ Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `comman
 ### P2 — Loans and orders from Telegram (only with explicit confirmation)
 
 - [ ] renew loans with a button and a confirmation step
-- [ ] free branch orders ("Bestellung") with a button and a confirmation step, clearly separated from paid reservations
+- [x] free branch orders ("Bestellung") with a button and a confirmation step, clearly separated from paid reservations: `/bestellen` lists the Bestellbar books with one button each; a tap checks the order at the library without sending it (pickup library `LIBRARY_PICKUP_BRANCH`, default Zentralbibliothek) and asks "✅ Ja, kostenlos bestellen" (valid 30 minutes, removed after the tap); only the free `doBestellung` is ever followed, never the paid `doVormerkung`, and an unrecognized order page sends nothing (December 2026)
 
 ### P2 — Books without an ISBN match
 
@@ -144,6 +144,6 @@ Which one is still open: Steam Deck, a free online server or a Raspberry Pi.
 ## Safety constraint
 
 Paid reservations (`Vormerkung`, currently 1 €) must **never** be triggered automatically.
-Renewals and free branch orders may only be triggered with explicit user confirmation, with a clear distinction from paid reservations.
+Renewals and free branch orders may only be triggered with explicit user confirmation, with a clear distinction from paid reservations (branch orders: only the OPAC's `doBestellung`, after the confirm button; `doVormerkung` is refused everywhere).
 
 The project remains a private, low-volume automation tool rather than a public scraping service.

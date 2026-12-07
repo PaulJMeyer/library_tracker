@@ -78,11 +78,17 @@ If sending fails or a step reports a warning, the workflow run is marked as fail
 
 ### Bot commands
 
-With the Cloudflare Worker, the bot answers `/status`, `/top N`, `/fehlend` and `/lauf` (see
+With the Cloudflare Worker, the bot answers `/status`, `/top N`, `/fehlend`, `/bestellen` and `/lauf` (see
 [cloudflare-worker/README.md](../../cloudflare-worker/README.md)). The Worker starts
 `command.yml`, which installs library-tracker without Chromium, downloads the newest
 database artifact (read only, nothing is uploaded) and runs `library-tracker status --telegram`,
-`library-tracker loan-stats --telegram --top N` or `library-tracker missing-books --telegram`.
+`library-tracker loan-stats --telegram --top N`, `library-tracker missing-books --telegram`
+or, for `/bestellen` and its buttons, `library-tracker order-list --telegram`,
+`library-tracker order-preview <copy number> --telegram` and
+`library-tracker order <copy number> --confirm --telegram` (these log in to the library with the
+existing `LIBRARY_USERNAME`/`LIBRARY_PASSWORD` secrets; only free branch orders, never a
+reservation). Optional: `LIBRARY_PICKUP_BRANCH` (default `Zentralbibliothek`; also Gröpelingen,
+Huchting, Lesum, Osterholz, Vahr, Vegesack).
 Set `READO_SECOND_WISHLIST_NAME` in `command.yml` to the same first name as in `daily.yml`,
 so `/fehlend` names the second wishlist's owner. If the workflow fails, it sends a short
 warning to the same chat.
