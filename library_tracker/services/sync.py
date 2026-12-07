@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from functools import partial
 from typing import TypeVar
@@ -13,6 +14,7 @@ from library_tracker.clients.openlibrary import OpenLibraryError
 from library_tracker.clients.reado import ReadoError
 from library_tracker.config import READO_LIST_LABELS, ConfigurationError
 from library_tracker.database import open_database
+from library_tracker.logging_config import get_logger, log_step
 from library_tracker.models import ReadoListType, ScrapeResult
 from library_tracker.progress import log
 from library_tracker.repositories.library_matches import get_wishlist_catalog_titles
@@ -43,6 +45,8 @@ EXPECTED_ERRORS = (
 )
 T = TypeVar("T")
 
+_logger = get_logger("sync")
+
 
 class SyncReport:
     def __init__(self) -> None:
@@ -56,13 +60,36 @@ class SyncReport:
         self.own_wishlist_titles: list[str] = []
 
     def step(self, name: str, action: Callable[[], T]) -> T | None:
-        log(f"== {name}")
-        try:
-            return action()
-        except EXPECTED_ERRORS as exc:
-            log(f"   Fehler: {exc}")
-            self.warnings.append(f"{name} fehlgeschlagen")
-            return None
+        """Run one pipeline step; an expected error becomes a warning, the run goes on.
+
+        Every log record inside the step carries its name; start, end, duration and
+        outcome are logged, so a slow or failing step is easy to find in the run log."""
+        with log_step(name):
+            _logger.info("Schritt gestartet")
+            started = time.monotonic()
+            try:
+                result = action()
+            except EXPECTED_ERRORS as exc:
+                _logger.warning(
+                    "Schritt fehlgeschlagen: %s",
+                    exc,
+                    extra={
+                        "error": type(exc).__name__,
+                        "duration_s": round(time.monotonic() - started, 1),
+                    },
+                )
+                self.warnings.append(f"{name} fehlgeschlagen")
+                return None
+            except Exception:
+                _logger.exception(
+                    "Schritt mit unerwartetem Fehler abgebrochen",
+                    extra={"duration_s": round(time.monotonic() - started, 1)},
+                )
+                raise
+            _logger.info(
+                "Schritt beendet", extra={"duration_s": round(time.monotonic() - started, 1)}
+            )
+            return result
 
 
 def _sync_list(list_type: ReadoListType, url: str) -> int | None:
@@ -93,10 +120,12 @@ def run_sync(
 
     # Each list on its own: one list that fails to load must not
     # keep the others from being updated.
-    log("== READO-Listen bestimmen")
-    plan = plan_reado_lists()
-    for note in plan.notes:
-        log(f"   {note}")
+    with log_step("READO-Listen bestimmen"):
+        plan = plan_reado_lists()
+        for note in plan.notes:
+            log(note)
+        for warning in plan.warnings:
+            _logger.warning(warning)
     report.warnings.extend(plan.warnings)
     for list_type, url in plan.ordered():
         label = READO_LIST_LABELS[list_type]

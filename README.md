@@ -208,7 +208,7 @@ flowchart LR
     PRIV --> TG["Telegram"]
 ```
 
-Shared ISBN normalization lives in `isbn.py`, title comparison in `titles.py`, progress output in `progress.py` and console and Markdown formatting (including showing each book once) in `output.py`, the Telegram messages of the daily run in `telegram_messages.py`; SQLite schema/migrations and the `open_database()` context manager remain in `database.py`; `models.py` contains the typed structures passed between layers.
+Shared ISBN normalization lives in `isbn.py`, title comparison in `titles.py`, progress output in `progress.py` and console and Markdown formatting (including showing each book once) in `output.py`, the Telegram messages of the daily run in `telegram_messages.py`; SQLite schema, versioned migrations and the `open_database()` context manager remain in `database.py`, log setup (text or JSON lines with run id and step) in `logging_config.py`; `models.py` contains the typed structures passed between layers.
 
 See [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) for the detailed module map.
 
@@ -256,7 +256,27 @@ RARE_CHANCE_MIN_DAYS=28
 RARE_CHANCE_MIN_QUOTA=0.75
 # optional: weekday of the weekly summary (1 = Monday ... 7 = Sunday, 0 = none; default 7)
 WEEKLY_REPORT_WEEKDAY=7
+
+# optional logging (see "Logging and database migrations")
+LOG_LEVEL=INFO        # DEBUG, INFO, WARNING, ERROR
+LOG_FORMAT=text       # text or json (one JSON object per line)
+LOG_FILE=             # also append the log to this file
 ```
+
+## Logging and database migrations
+
+Progress, warnings and errors go to stderr as one structured line each, so stdout stays for results. During `sync` every line carries the run id (the row in `sync_runs`) and the pipeline step; each step logs its start, its end with the duration and, if it fails, a `WARNING` with the error type. Unexpected errors are logged as `ERROR` with the traceback. In a long Actions log, search for `WARNING`, `ERROR` or a step name:
+
+```text
+2026-12-07T02:17:41+00:00 INFO    [run=42 step=Katalogsuche] Schritt beendet duration_s=12.4
+2026-12-07T02:17:55+00:00 WARNING [run=42 step=Merkliste lesen] Schritt fehlgeschlagen: Login failed error=LibraryClientError duration_s=3.1
+```
+
+`LOG_FORMAT=json` writes one JSON object per line (`time`, `level`, `logger`, `message`, `run_id`, `step` and fields like `duration_s`) for log tools on a server, `LOG_FILE` additionally appends to a file, `LOG_LEVEL` sets the threshold. The daily run logs titles and ISBNs, which is fine in the private runner; do not publish its logs.
+
+The SQLite schema is versioned with `PRAGMA user_version`. A new database is created at the current version; an existing one runs only the migrations it is missing, each in its own transaction together with the new version number, so a failed migration leaves the last good state and is retried on the next run. Before the first pending migration a file database is copied to `<name>.backup-v<old version>` (only `data/library_tracker.db` is uploaded by the private runner, the copy stays local). A database written by a newer library-tracker is refused instead of being changed. Databases from before versioning count as version 0; migration 1 contains the checks that used to run on every start.
+
+To change the schema: change `SCHEMA_SQL` in `database.py` to the new state and append a function to `MIGRATIONS` that brings an existing database there (e.g. `ALTER TABLE ... ADD COLUMN`). Never change or reorder a released migration. Indexes on new columns belong in the migration, because `SCHEMA_SQL` also runs on old databases before migrating.
 
 ## Development checks
 

@@ -1,6 +1,16 @@
+import sqlite3
 from pathlib import Path
 
-from library_tracker.database import get_connection, initialize_database
+import pytest
+
+from library_tracker import database
+from library_tracker.database import (
+    SCHEMA_VERSION,
+    DatabaseVersionError,
+    get_connection,
+    get_schema_version,
+    initialize_database,
+)
 
 
 def test_connection_and_schema(tmp_path: Path) -> None:
@@ -48,3 +58,76 @@ def test_migrates_old_reado_wishlist_schema(tmp_path: Path) -> None:
 
     assert "on_wishlist" not in columns
     assert membership == ("9780000000106", "wishlist", 1)
+
+
+def test_new_database_starts_at_the_current_schema_version(tmp_path: Path) -> None:
+    path = tmp_path / "new.db"
+    connection = get_connection(path)
+    try:
+        initialize_database(connection)
+        assert get_schema_version(connection) == SCHEMA_VERSION
+    finally:
+        connection.close()
+    # Nothing to migrate, so no backup either.
+    assert not list(tmp_path.glob("*.backup-*"))
+
+
+def test_unversioned_database_is_migrated_once_and_backed_up(tmp_path: Path) -> None:
+    path = tmp_path / "old.db"
+    connection = get_connection(path)
+    connection.execute(
+        "CREATE TABLE telegram_overviews (chat_id TEXT, fingerprint TEXT, sent_at TEXT)"
+    )
+    connection.commit()
+
+    initialize_database(connection)
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(telegram_overviews)")}
+    version = get_schema_version(connection)
+    connection.close()
+
+    assert "books" in columns
+    assert version == SCHEMA_VERSION
+    backup = sqlite3.connect(tmp_path / "old.db.backup-v0")
+    try:
+        backup_columns = {row[1] for row in backup.execute("PRAGMA table_info(telegram_overviews)")}
+    finally:
+        backup.close()
+    assert "books" not in backup_columns
+
+
+def test_failing_migration_keeps_the_last_good_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def add_column(connection: sqlite3.Connection) -> None:
+        connection.execute("ALTER TABLE sync_runs ADD COLUMN note TEXT")
+
+    def broken(connection: sqlite3.Connection) -> None:
+        connection.execute("ALTER TABLE sync_runs ADD COLUMN other TEXT")
+        raise RuntimeError("boom")
+
+    connection = get_connection(tmp_path / "db.sqlite")
+    initialize_database(connection)
+    current = database.SCHEMA_VERSION
+    monkeypatch.setattr(
+        database, "MIGRATIONS", (*database.MIGRATIONS, ("note", add_column), ("broken", broken))
+    )
+    monkeypatch.setattr(database, "SCHEMA_VERSION", current + 2)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        initialize_database(connection)
+
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(sync_runs)")}
+    assert get_schema_version(connection) == current + 1
+    assert "note" in columns
+    assert "other" not in columns  # rolled back together with the version number
+    connection.close()
+
+
+def test_database_from_a_newer_version_is_refused(tmp_path: Path) -> None:
+    connection = get_connection(tmp_path / "db.sqlite")
+    connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
+    try:
+        with pytest.raises(DatabaseVersionError, match="newer"):
+            initialize_database(connection)
+    finally:
+        connection.close()

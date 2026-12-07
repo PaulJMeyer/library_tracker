@@ -16,6 +16,7 @@ library_tracker/
 │   ├── isbn.py
 │   ├── models.py
 │   ├── output.py
+│   ├── logging_config.py
 │   ├── progress.py
 │   ├── telegram_messages.py
 │   ├── titles.py
@@ -63,6 +64,7 @@ library_tracker/
 │   ├── test_bot_replies.py
 │   ├── test_cli.py
 │   ├── test_database.py
+│   ├── test_logging.py
 │   ├── test_demo.py
 │   ├── test_dnb.py
 │   ├── test_entrypoint.py
@@ -124,7 +126,7 @@ clients/     repositories/
   ↓              ↓
 parsers/        SQLite
 
-shared: config.py, isbn.py, models.py, database.py, output.py, telegram_messages.py, bot_replies.py, progress.py, titles.py
+shared: config.py, isbn.py, models.py, database.py, logging_config.py, output.py, telegram_messages.py, bot_replies.py, progress.py, titles.py
 
 demo/ uses services/ with an offline library client instead of clients/library.py
 ```
@@ -178,7 +180,14 @@ A single-file Cloudflare Worker (JavaScript, no dependencies, tested with `node 
 
 ### `progress.py`
 
-`log()`: progress messages of long-running steps go to stderr, so stdout stays for results. Services take it as the default `progress`/`log` callback; tests pass their own.
+`log()`: progress messages of long-running steps become INFO records of the package logger (stderr), so stdout stays for results. Services take it as the default `progress`/`log` callback; tests pass their own.
+
+### `logging_config.py`
+
+- `configure_logging()`: called once in `cli.main()`; `LOG_LEVEL`, `LOG_FORMAT` (`text` or `json`), `LOG_FILE`
+- `get_logger(name)`: logger below `library_tracker`
+- `log_run(run_id)` / `log_step(name)`: context managers that add the sync run id and the pipeline step to every record inside them (`SyncReport.step()` and `cli._run_sync()` use them)
+- `TextFormatter` (one readable line, UTC time, `[run=… step=…]`, extra fields as `key=value`) and `JsonFormatter` (one JSON object per line)
 
 ### `titles.py`
 
@@ -208,9 +217,10 @@ Owns SQLite infrastructure only:
 - `use_database(path)`: context manager that points `open_database()` at another file (used by the demo mode)
 - `open_database()`: context manager used by services and the CLI; opens, initializes and closes the database
 - foreign-key activation
-- complete schema initialization
-- migration from the legacy `reado_books.on_wishlist` column to list memberships
-- rebuild of `library_matches`/`catalog_editions` when their status CHECK constraint is older than the newest status
+- complete schema initialization (`SCHEMA_SQL`, always the current schema)
+- versioned migrations: `MIGRATIONS` (append only), `SCHEMA_VERSION`, `get_schema_version()` (`PRAGMA user_version`); `initialize_database()` stamps a new database with the current version, runs only the missing migrations on an existing one (each in a transaction with its version number, after a `<db>.backup-v<N>` copy) and raises `DatabaseVersionError` for a database from a newer version
+- migration 1 bundles the checks from before versioning: the legacy `reado_books.on_wishlist` column to list memberships, the rebuild of `library_matches`/`catalog_editions` when their status CHECK constraint is older than the newest status, and added columns of `telegram_overviews` and `dnb_lookups`
+- consistency rule on every start: each first match is also a catalog edition
 
 The schema is created with one `executescript()` block rather than many repeated setup calls.
 
@@ -469,7 +479,8 @@ The refactored suite is smaller and more focused. It covers:
 - DNB lookups
 - Merkliste add (all editions, e-books, duplicates, other books of a series) and cleanup (finished books, wishlist books kept, wrongly added series books removed)
 - Telegram client and "send only on change"
-- schema creation/migration
+- schema creation, versioned migrations (backup, rollback of a failing migration, newer database refused)
+- structured logging (run id, step, JSON and text format, log file)
 - all repository areas
 - service orchestration
 - CLI routing and entry point
