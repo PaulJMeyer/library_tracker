@@ -65,7 +65,7 @@ On Sundays a second message follows, the **Wochenbericht** of the last 7 days (t
 
 Each book is listed once, even if several editions are on the Merkliste. If a second READO account is set, the titles of its wishlist follow in their own section, and titles added, removed or to check from it carry the owner's name from `READO_SECOND_WISHLIST_NAME` ("(Name)", or "(du + Name)" when both wishlists have the book).
 
-Titles added to the Merkliste in this run are listed under **Neu auf der Merkliste**, removed ones under **Von der Merkliste entfernt**. Alternative editions that are a single volume of a multi-volume edition are not added; they appear once under **Bitte prüfen**. Alternative editions that are graphic novels, comics, mangas or shorter than 80 pages are not added at all. Fully loaned titles stay on the Merkliste and are simply not shown.
+Titles added to the Merkliste in this run are listed under **Neu auf der Merkliste**, removed ones under **Von der Merkliste entfernt**. Alternative editions that are a single volume of a multi-volume edition are not added; they appear once under **Bitte prüfen**. Alternative editions that are graphic novels, comics, mangas or shorter than 80 pages are not added at all; ones added earlier are removed again. Fully loaned titles stay on the Merkliste and are simply not shown.
 
 Setup:
 

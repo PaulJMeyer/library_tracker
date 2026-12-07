@@ -16,6 +16,7 @@ from library_tracker.models import (
     LibraryMatchAttempt,
     LibraryMatchResult,
     MatchReportRow,
+    MerklisteEntry,
     MissingBookCategory,
     MissingBookRow,
 )
@@ -118,6 +119,30 @@ def find_other_books(
         )
         if is_other_book(books, reado_isbn, isbn, source, title)
     ]
+
+
+def find_adaptations(
+    connection: sqlite3.Connection, entries: list[MerklisteEntry]
+) -> list[tuple[str, str, str, list[str], str | None]]:
+    """Stored alternative editions whose Merkliste entry turns out to be a graphic
+    novel, comic or manga or shorter than MIN_EDITION_PAGES pages (see `is_adaptation`):
+    (reado_isbn, isbn, catalog title, copy numbers, status).
+
+    Such editions are no longer added since December 2026, but ones added before stay
+    on the Merkliste. The page count comes from the Merkliste entry, so only editions
+    with stored copy numbers that are on the Merkliste now are checked. The exact
+    READO ISBN is never one of them: it is what the user asked for."""
+    found = []
+    for reado_isbn, isbn, source, title, media_numbers, status in get_titled_editions(connection):
+        if isbn == reado_isbn or source == "reado" or not media_numbers:
+            continue
+        if any(
+            not set(media_numbers).isdisjoint(entry.get("media_numbers", []))
+            and (is_adaptation(entry["title"], entry.get("pages")) or is_adaptation(title, None))
+            for entry in entries
+        ):
+            found.append((reado_isbn, isbn, title, media_numbers, status))
+    return found
 
 
 def _now() -> datetime:

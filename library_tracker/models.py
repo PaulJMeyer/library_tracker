@@ -195,6 +195,8 @@ class MerklisteEntry(TypedDict):
     media_numbers: NotRequired[list[str]]
     # Every copy is an e-book of the online branch: such entries are removed.
     ebook: NotRequired[bool]
+    # Page count from the title page (None if unknown).
+    pages: NotRequired[int | None]
 
 
 class ScrapeResult(TypedDict):
