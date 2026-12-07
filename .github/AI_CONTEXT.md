@@ -13,11 +13,12 @@ READO is the source of truth for reading state. The daily `sync` command caches 
 - `repositories/` — SQLite reads/writes grouped by responsibility
 - `services/` — multi-step workflows
 - `cli.py` — command routing and compact output only
-- `database.py` — schema and migrations
+- `database.py` — schema and versioned migrations (`PRAGMA user_version`, append-only `MIGRATIONS`: change `SCHEMA_SQL` and append a migration, never edit a released one)
 - `models.py` — typed contracts
 - `isbn.py` — shared ISBN normalization
 - `titles.py` — title helpers (`strip_sort_markers`, `normalize_title`, strict `merkliste_title_key`)
-- `progress.py` — progress output to stderr
+- `logging_config.py` — structured logging (text or JSON lines with run id and pipeline step; `LOG_LEVEL`, `LOG_FORMAT`, `LOG_FILE`)
+- `progress.py` — progress messages via the package logger (stderr)
 - `output.py` — console and Markdown output, `merge_duplicate_items`
 - `telegram_messages.py` — Telegram overview and weekly summary (formatting only)
 - `bot_replies.py` — Telegram answers to bot commands (`status --telegram`, `loan-stats --telegram`)

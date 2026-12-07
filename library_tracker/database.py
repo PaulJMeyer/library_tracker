@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from library_tracker.logging_config import get_logger
+
 DEFAULT_DB_PATH = Path("data/library_tracker.db")
 
+_logger = get_logger("database")
+
+# The current schema: a new database is created from it directly. When a table or
+# column changes, change it here AND append a migration to MIGRATIONS (below) that
+# brings an existing database to the same state.
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS copies (
     media_number TEXT PRIMARY KEY,
@@ -257,14 +264,98 @@ def open_database() -> Iterator[sqlite3.Connection]:
         connection.close()
 
 
+class DatabaseVersionError(RuntimeError):
+    """The database was written by a newer library-tracker than the installed one."""
+
+
+def get_schema_version(connection: sqlite3.Connection) -> int:
+    """Schema version stored in the database file (`PRAGMA user_version`, 0 = unversioned)."""
+    return int(connection.execute("PRAGMA user_version").fetchone()[0])
+
+
 def initialize_database(connection: sqlite3.Connection) -> None:
+    """Create a new database at the current schema version, or migrate an existing one.
+
+    Each pending migration runs in its own transaction together with the new version
+    number, so a failing migration leaves the database at the last good version and
+    the next run retries it. Before the first pending migration a file database is
+    copied to `<name>.backup-v<old version>`."""
+    version = get_schema_version(connection)
+    if version > SCHEMA_VERSION:
+        raise DatabaseVersionError(
+            f"Database schema version {version} is newer than this library-tracker "
+            f"(knows up to {SCHEMA_VERSION}); please update library-tracker."
+        )
+    is_new = not _has_tables(connection)
     with connection:
         connection.executescript(SCHEMA_SQL)
-        _migrate_reado_list_memberships(connection)
-        _migrate_library_matches_statuses(connection)
+    if is_new:
+        _set_schema_version(connection, SCHEMA_VERSION)
+    else:
+        _run_migrations(connection, version)
+    with connection:
+        # Not a migration but a consistency rule kept on every start: each first
+        # match is also a catalog edition.
         _seed_catalog_editions(connection)
-        _migrate_telegram_overview_books(connection)
-        _migrate_dnb_search_version(connection)
+
+
+def _run_migrations(connection: sqlite3.Connection, version: int) -> None:
+    if version < SCHEMA_VERSION:
+        _backup(connection, version)
+    for number in range(version + 1, SCHEMA_VERSION + 1):
+        description, migrate = MIGRATIONS[number - 1]
+        _logger.info(
+            "Datenbank-Migration %d/%d: %s",
+            number,
+            SCHEMA_VERSION,
+            description,
+            extra={"schema_version": number},
+        )
+        connection.execute("BEGIN")
+        try:
+            migrate(connection)
+            connection.execute(f"PRAGMA user_version = {number}")
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            _logger.exception("Datenbank-Migration %d fehlgeschlagen", number)
+            raise
+
+
+def _has_tables(connection: sqlite3.Connection) -> bool:
+    return (
+        connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1").fetchone()
+        is not None
+    )
+
+
+def _set_schema_version(connection: sqlite3.Connection, version: int) -> None:
+    # PRAGMA does not accept parameters; version is always an int.
+    connection.execute(f"PRAGMA user_version = {int(version)}")
+    connection.commit()
+
+
+def _backup(connection: sqlite3.Connection, version: int) -> None:
+    """Copy a file database before migrating it (in-memory databases are skipped)."""
+    row = connection.execute("PRAGMA database_list").fetchone()
+    if not row or not row[2]:
+        return
+    target = Path(f"{row[2]}.backup-v{version}")
+    if target.exists():
+        return
+    with sqlite3.connect(target) as backup:
+        connection.backup(backup)
+    backup.close()
+    _logger.info("Datenbank vor der Migration gesichert: %s", target.name)
+
+
+def _table_sql(table: str) -> str:
+    """The CREATE TABLE statement of `table` from SCHEMA_SQL."""
+    marker = f"CREATE TABLE IF NOT EXISTS {table} ("
+    for statement in SCHEMA_SQL.split(";"):
+        if marker in statement:
+            return statement
+    raise KeyError(table)
 
 
 def _get_table_columns(connection: sqlite3.Connection, table_name: str) -> set[str]:
@@ -281,7 +372,7 @@ def _migrate_library_matches_statuses(connection: sqlite3.Connection) -> None:
         if row is None or "'other_title'" in str(row[0]):
             continue
         connection.execute(f"ALTER TABLE {table} RENAME TO {table}_old")
-        connection.executescript(SCHEMA_SQL)
+        connection.execute(_table_sql(table))
         columns = ", ".join(
             column
             for column in _get_table_columns(connection, table)
@@ -332,3 +423,22 @@ def _migrate_reado_list_memberships(connection: sqlite3.Connection) -> None:
     )
     connection.execute("DROP INDEX IF EXISTS idx_reado_books_on_wishlist")
     connection.execute("ALTER TABLE reado_books DROP COLUMN on_wishlist")
+
+
+def _migrate_before_versioning(connection: sqlite3.Connection) -> None:
+    """Version 1: the checks that ran on every start before schema versions existed.
+
+    Each of them only changes a database that still has the old shape, so this is
+    safe for every database created before versioning, whatever its age."""
+    _migrate_reado_list_memberships(connection)
+    _migrate_library_matches_statuses(connection)
+    _migrate_telegram_overview_books(connection)
+    _migrate_dnb_search_version(connection)
+
+
+# Append only: never change, reorder or remove a released migration. Migration N
+# brings a database from version N-1 to N; SCHEMA_VERSION is the newest one.
+MIGRATIONS: tuple[tuple[str, Callable[[sqlite3.Connection], None]], ...] = (
+    ("Schema-Anpassungen aus der Zeit vor den Versionsnummern", _migrate_before_versioning),
+)
+SCHEMA_VERSION = len(MIGRATIONS)

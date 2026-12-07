@@ -116,14 +116,14 @@ automatically (e.g. a careful title/author search with "Bitte prüfen").
 - [x] `status` command with database statistics (books, matches, open ISBNs, last run; runs are logged in `sync_runs`)
 - [x] code cleanup after the November merges: `open_database()`, one progress logger, title helpers in `titles.py`, shared wishlist SQL
 - [x] refactor after P1 (no behaviour change): Telegram messages moved from `output.py` to `telegram_messages.py` with one helper per section, shared `parse_german_date()` for due dates, `rows_per_book()` for counting all editions of a book together
-- [ ] structured logging for the scheduled run
+- [x] structured logging for the scheduled run: every line with UTC time, level, run id and pipeline step, start/end/duration of each step, warnings and errors as `WARNING`/`ERROR` (with traceback); `LOG_LEVEL`, `LOG_FORMAT=json`, `LOG_FILE` (December 2026, preparation for an own server)
 - [x] `ruff` for formatting and linting in CI
 
 ### P3 — Portfolio polish
 
 - [x] demo mode with sample data, so the pipeline can be tried without accounts (`demo`, offline catalog with fictional books)
 - [x] architecture diagram in the README (Mermaid: daily data flow, layers, deployment)
-- [ ] versioned schema migrations if the SQLite schema keeps changing
+- [x] versioned schema migrations: the schema version is stored in the database (`PRAGMA user_version`), new databases start at the current version, existing ones run only the missing migrations, each in its own transaction, after a backup copy (`<db>.backup-v<N>`); a database from a newer version is refused (December 2026)
 
 ## Long-term goal
 
