@@ -372,6 +372,55 @@ def test_single_volume_of_multi_volume_edition_is_not_added(db: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("title", "extent", "expected_status"),
+    [
+        ("Der Adept des Assassinen - Graphic Novel", "", "other_title"),
+        ("Der Adept des Assassinen", "<p>Umfang: 47 Seiten</p>", "other_title"),
+        ("Der Adept des Assassinen", "<p>Umfang: 412 Seiten</p>", "added"),
+    ],
+)
+def test_graphic_novel_or_very_short_alternative_edition_is_not_added(
+    db: Path, title: str, extent: str, expected_status: str
+) -> None:
+    from library_tracker.repositories.library_matches import save_library_match
+    from library_tracker.services.library_matching import add_matches_to_merkliste
+
+    connection = get_connection(db)
+    save_library_match(connection, "9781111111111", "9783000000001", "dnb", "now")
+    connection.close()
+
+    client = Mock(spec=LibraryClient)
+    client.search_catalog_by_isbn.return_value = ["https://opac/hit/1"]
+    client.get_page.return_value = (
+        SINGLE_HIT.replace("Der Adept des Assassinen", title) + extent,
+        BASE,
+    )
+
+    results = add_matches_to_merkliste([], client, progress=lambda _: None)
+
+    assert results == [("9781111111111", title, expected_status)]
+    assert client.add_to_memorize_list.called == (expected_status == "added")
+
+
+def test_short_reado_isbn_itself_is_added(db: Path) -> None:
+    """The exact READO ISBN is what the user asked for, even if it is short."""
+    from library_tracker.repositories.library_matches import save_library_match
+    from library_tracker.services.library_matching import add_matches_to_merkliste
+
+    connection = get_connection(db)
+    save_library_match(connection, "9781111111111", "9781111111111", "reado", "now")
+    connection.close()
+
+    client = Mock(spec=LibraryClient)
+    client.search_catalog_by_isbn.return_value = ["https://opac/hit/1"]
+    client.get_page.return_value = (SINGLE_HIT + "<p>Umfang: 47 Seiten</p>", BASE)
+
+    results = add_matches_to_merkliste([], client, progress=lambda _: None)
+
+    assert results == [("9781111111111", "Der Adept des Assassinen", "added")]
+
+
+@pytest.mark.parametrize(
     ("title", "expected"),
     [
         ("Faust - Der Tragödie erster Teil, Band 3", True),

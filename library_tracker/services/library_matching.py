@@ -23,6 +23,7 @@ from library_tracker.parsers.library import (
     is_ebook_only,
     parse_copies_html,
     parse_exemplar_tab_url,
+    parse_page_count,
     parse_single_hit,
 )
 from library_tracker.progress import log
@@ -68,6 +69,19 @@ VOLUME_PATTERN = re.compile(r"\b(?:band|bd|vol|volume|teilband)\.?\s*\d+\b", re.
 
 def is_single_volume(title: str) -> bool:
     return VOLUME_PATTERN.search(title) is not None
+
+
+# An alternative edition that is a graphic novel, comic or manga, or that has fewer
+# pages than this, is an adaptation (e.g. a 47-page graphic novel of a classic
+# novel), not the wishlist book.
+ADAPTATION_PATTERN = re.compile(r"\b(?:graphic[\s-]*novel|comic|manga)s?\b", re.IGNORECASE)
+MIN_EDITION_PAGES = 80
+
+
+def is_adaptation(title: str, pages: int | None) -> bool:
+    return ADAPTATION_PATTERN.search(title) is not None or (
+        pages is not None and pages < MIN_EDITION_PAGES
+    )
 
 
 BookTitles = dict[str, tuple[list[str], bool]]
@@ -342,7 +356,9 @@ def add_matches_to_merkliste(
     Returns [(reado_isbn, catalog_title, status)] with status added/already_listed/failed/
     needs_review (an alternative edition that is a single volume of a multi-volume
     edition, not added)/ebook (only e-books of the online branch, not added)/
-    other_title (another book of the same series, found by a title search, not added).
+    other_title (another book of the same series, found by a title search, or an
+    alternative edition that is a graphic novel/comic/manga or shorter than
+    MIN_EDITION_PAGES pages; not added).
     """
     known_titles = {merkliste_title_key(title) for title in existing_titles}
     known_media = set(existing_media_numbers)
@@ -381,6 +397,10 @@ def add_matches_to_merkliste(
                         edition_isbn,
                         sources.get((reado_isbn, edition_isbn), ""),
                         title,
+                    ) or (
+                        # Only alternative editions: the exact READO ISBN is what the
+                        # user asked for, even if it is a graphic novel.
+                        edition_isbn != reado_isbn and is_adaptation(title, parse_page_count(html))
                     ):
                         status = "other_title"
                     elif listed:

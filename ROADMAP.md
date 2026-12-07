@@ -1,6 +1,6 @@
 # Library Tracker Roadmap
 
-**Current milestone:** base version complete (November 2026), extended until 28 November 2026 by a second READO wishlist, all editions on the Merkliste, Telegram only on changes and a code cleanup; December 2026: loan statistics, `status`, ruff in CI, an offline demo mode, the ⭐ "seltene Chance" marker and a weekly Telegram summary; P1 complete and fine-tuned (4 December: e-book removal fixed, other books of a series no longer put on the Merkliste).
+**Current milestone:** base version complete (November 2026), extended until 28 November 2026 by a second READO wishlist, all editions on the Merkliste, Telegram only on changes and a code cleanup; December 2026: loan statistics, `status`, ruff in CI, an offline demo mode, the ⭐ "seltene Chance" marker and a weekly Telegram summary; P1 complete and fine-tuned (4 December: e-book removal fixed, other books of a series no longer put on the Merkliste; 6 December: books deleted from the own wishlist leave the Merkliste, graphic novels and very short editions are not added).
 The daily run in the private runner reads READO, matches wishlist books against the Bremen catalog, keeps the library Merkliste in sync and sends a Telegram overview.
 
 ## Done
@@ -32,6 +32,8 @@ The daily run in the private runner reads READO, matches wishlist books against 
 - [x] single volumes of multi-volume alternative editions go to "Bitte prüfen" instead
 - [x] other books of the same series are no longer taken for the wishlist book: a DNB or Open Library title search for "Westwell - Adam & Valerie" also found "Westwell - hot & cold", "heavy & light" and "bright & dark" (same main title and author), which landed on the Merkliste; such editions get the status `other_title` and are not added, and entries library-tracker added that way are removed again (December 2026)
 - [x] remove books from the Merkliste once they are on a finished READO list (books still on a wishlist are kept, books back on a wishlist are added again)
+- [x] books deleted from the own wishlist in READO (without moving to another list) leave the Merkliste too, with all their editions; until now only books on a finished list or leaving the second wishlist were removed, so a book that had been on the wishlist and on "Gelesen" at the same time stayed after it was deleted from the wishlist. A wishlist that suddenly has no book at all removes nothing (rather a failed load) (December 2026)
+- [x] graphic novels, comics, mangas and very short alternative editions (under 80 pages) are not put on the Merkliste (status `other_title`); the exact READO ISBN is always added (December 2026)
 - [x] e-books are neither shown nor put on the Merkliste; e-book entries already there are removed
 - [x] Merkliste removals really happen again: the checkbox values of the entries change with every login, so deleting after a new login found none of them, deleted nothing and reported all 78 other entries as gone; each entry is now deleted in the session that read the Merkliste, and the OPAC's answer "Einträge wurden gelöscht" is required (December 2026)
 - [x] numbered later parts of a series with their own name are no longer taken for the first book ("Red Rising - Zeitalter des Lichts, 1" and "Das dunkle Zeitalter, Teil 1/2" for "Red Rising"); they get the status `other_title` and are removed again (December 2026)
@@ -80,7 +82,7 @@ Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `comman
 ### P1 — Second READO account
 
 - [x] monitor the wishlist of another READO account with the same rules (`READO_SECOND_WISHLIST_URL`, books go on the same library Merkliste)
-- [x] separate state per account: list membership is stored per READO list (`wishlist`, `second_wishlist`, finished lists), so it is known which account wants a book; matches and Merkliste entries are shared per book, a book leaves the Merkliste only when no wishlist has it any more (the second account's books when they leave its wishlist)
+- [x] separate state per account: list membership is stored per READO list (`wishlist`, `second_wishlist`, finished lists), so it is known which account wants a book; matches and Merkliste entries are shared per book, a book leaves the Merkliste only when no wishlist has it any more (when it leaves either wishlist or moves to a finished list)
 - [x] show whose wishlist a book comes from under "Neu auf der Merkliste", "Von der Merkliste entfernt", "Bitte prüfen" and in the weekly summary ("(Name)" or "(du + Name)"; own books unmarked)
 - [x] separate section at the end of the Telegram message ("Von X's Wunschliste:" with available and orderable titles, name from `READO_SECOND_WISHLIST_NAME`)
 

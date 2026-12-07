@@ -42,7 +42,7 @@ The workflow installs `library-tracker` from the public repository's
 2. resolve metadata for new books only (Open Library, Google Books, DNB editions)
 3. search the Bremen catalog: up to 15 not yet searched ISBNs per wishlist book and run. Every search is stored, so books with many editions are covered over several days. ISBNs without a hit are searched again after 30 days.
 4. read the library Merkliste
-5. remove books that are on a finished READO list (Stapel ungelesener Bücher, Am Lesen/Hören, Abgeschlossen, Abgebrochen) and not on either wishlist, and books that left the second wishlist (unless the own wishlist has them). Each book is checked once; books without a stored catalog title need one catalog search, at most 30 per run.
+5. remove books that are on a finished READO list (Stapel ungelesener Bücher, Am Lesen/Hören, Abgeschlossen, Abgebrochen) and not on either wishlist, and books that were deleted from either wishlist without moving to another list (unless the other wishlist has them; a wishlist that is suddenly empty removes nothing). Each book is checked once; books without a stored catalog title need one catalog search, at most 30 per run.
 6. add wishlist books found in the catalog to the Merkliste (only via the catalog's free "in die Merkliste" link, never a reservation)
 7. send the Telegram overview, including added and removed titles. Loans due in the next 3 days (or overdue) are listed first under "Bald zurückgeben"; while one is due, the message is sent every day. Titles on the second wishlist are listed in their own section at the end (books on both wishlists appear in both sections). The overview is only sent if it changed since the last message (the date does not count); a hash of the last message is kept in the database artifact. Runs with warnings always send. Use `sync --telegram --always` to force a message.
 
@@ -65,7 +65,7 @@ On Sundays a second message follows, the **Wochenbericht** of the last 7 days (t
 
 Each book is listed once, even if several editions are on the Merkliste. If a second READO account is set, the titles of its wishlist follow in their own section, and titles added, removed or to check from it carry the owner's name from `READO_SECOND_WISHLIST_NAME` ("(Name)", or "(du + Name)" when both wishlists have the book).
 
-Titles added to the Merkliste in this run are listed under **Neu auf der Merkliste**, removed ones under **Von der Merkliste entfernt**. Alternative editions that are a single volume of a multi-volume edition are not added; they appear once under **Bitte prüfen**. Fully loaned titles stay on the Merkliste and are simply not shown.
+Titles added to the Merkliste in this run are listed under **Neu auf der Merkliste**, removed ones under **Von der Merkliste entfernt**. Alternative editions that are a single volume of a multi-volume edition are not added; they appear once under **Bitte prüfen**. Alternative editions that are graphic novels, comics, mangas or shorter than 80 pages are not added at all. Fully loaned titles stay on the Merkliste and are simply not shown.
 
 Setup:
 

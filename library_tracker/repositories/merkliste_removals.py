@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import sqlite3
 
-from library_tracker.config import ACTIVE_WISHLIST_ISBNS_SQL, FINISHED_LIST_TYPES
+from library_tracker.config import (
+    ACTIVE_WISHLIST_ISBNS_SQL,
+    FINISHED_LIST_TYPES,
+    WISHLIST_TYPES_SQL,
+)
 
 
 def forget_removals_of_wishlist_books(connection: sqlite3.Connection) -> None:
@@ -56,8 +60,8 @@ def get_finished_books_to_check(
     connection: sqlite3.Connection,
 ) -> list[tuple[str, list[str], set[str]]]:
     """(isbn13, stored catalog titles, stored copy numbers) of books on a finished READO
-    list or no longer on the second wishlist (and not on any wishlist) that were not
-    checked against the Merkliste yet.
+    list or removed from one of the wishlists (and not on any wishlist now) that were
+    not checked against the Merkliste yet.
     Titles and copy numbers cover every edition that was found in the catalog."""
     placeholders = ", ".join("?" for _ in FINISHED_LIST_TYPES)
     isbns = [
@@ -69,9 +73,18 @@ def get_finished_books_to_check(
             LEFT JOIN merkliste_removals AS mr ON mr.isbn13 = rlm.isbn13
             WHERE (
                 (rlm.list_type IN ({placeholders}) AND rlm.is_active = 1)
-                -- The second wishlist has no finished lists here: a book that left it
-                -- is done with for its owner.
-                OR (rlm.list_type = 'second_wishlist' AND rlm.is_active = 0)
+                -- A book that left a wishlist without moving to another list (deleted
+                -- from it in READO) is no longer wanted either. Skipped while that
+                -- wishlist has no book at all: an emptied list rather means a load
+                -- that went wrong, and must not wipe the Merkliste.
+                OR (
+                    rlm.list_type IN {WISHLIST_TYPES_SQL}
+                    AND rlm.is_active = 0
+                    AND EXISTS (
+                        SELECT 1 FROM reado_list_memberships AS still
+                        WHERE still.list_type = rlm.list_type AND still.is_active = 1
+                    )
+                )
               )
               AND (mr.isbn13 IS NULL OR mr.status = 'failed')
               AND rlm.isbn13 NOT IN ({ACTIVE_WISHLIST_ISBNS_SQL})
