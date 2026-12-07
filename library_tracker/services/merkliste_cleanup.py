@@ -1,6 +1,7 @@
 """Remove books from the library Merkliste once they are on a finished READO list,
-e-books, which the overview does not show, and other books of a series that a title
-search wrongly took for the wishlist book."""
+e-books, which the overview does not show, other books of a series that a title
+search wrongly took for the wishlist book, and graphic novels or very short
+alternative editions that were added before they were skipped."""
 
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ from library_tracker.repositories.merkliste_removals import (
     get_wishlist_merkliste_keys,
     save_removal_result,
 )
-from library_tracker.services.library_matching import find_other_books
+from library_tracker.services.library_matching import find_adaptations, find_other_books
 from library_tracker.titles import merkliste_title_key, strip_sort_markers
 
 # Books without a stored catalog title need one catalog search each, so the first
@@ -72,8 +73,9 @@ def remove_other_books_from_merkliste(
     *,
     progress: Callable[[str], None] = log,
 ) -> list[tuple[str, str, str]]:
-    """Stored editions that are another book of the same series get the status
-    'other_title'; the ones library-tracker put on the Merkliste are removed again
+    """Stored editions that are another book of the same series, or an alternative
+    edition that is a graphic novel/comic/manga or very short (see `find_adaptations`),
+    get the status 'other_title'; the ones library-tracker put on the Merkliste are removed again
     (matched by copy number, or by title without copy numbers), unless another
     edition of a wishlist book is the same catalog record.
 
@@ -82,11 +84,19 @@ def remove_other_books_from_merkliste(
     one row per Merkliste entry."""
     results: list[tuple[str, str, str]] = []
     with open_database() as connection:
-        other_books = find_other_books(connection)
+        series = find_other_books(connection)
+        seen = {(reado_isbn, isbn) for reado_isbn, isbn, *_ in series}
+        adaptations = [
+            edition
+            for edition in find_adaptations(connection, entries)
+            if (edition[0], edition[1]) not in seen
+        ]
+        other_books = series + adaptations
         if not other_books:
             return results
         for reado_isbn, isbn, title, _, _ in other_books:
-            progress(f"  Anderes Buch der Reihe, nicht {reado_isbn}: {title}")
+            reason = "Anderes Buch der Reihe" if (reado_isbn, isbn) in seen else "Kurzausgabe"
+            progress(f"  {reason}, nicht {reado_isbn}: {title}")
             save_edition_memorize_result(
                 connection,
                 reado_isbn,
@@ -196,8 +206,9 @@ def remove_finished_from_merkliste(
 def clean_up_merkliste(
     entries: list[MerklisteEntry], client: LibraryClient
 ) -> list[tuple[str, str, str]]:
-    """E-books first, then other books of a series that were taken for a wishlist book,
-    then books on a finished READO list."""
+    """E-books first, then other books of a series that were taken for a wishlist book
+    and graphic novels or very short alternative editions, then books on a finished
+    READO list."""
     ebooks = remove_ebooks_from_merkliste(entries, client)
     others = [entry for entry in entries if not entry.get("ebook")]
     wrong = remove_other_books_from_merkliste(others, client)

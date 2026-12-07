@@ -475,6 +475,7 @@ def test_old_library_matches_table_is_migrated(tmp_path: Path) -> None:
     initialize_database(connection)
     connection.executescript(
         """
+        PRAGMA user_version = 0;  -- a database from before schema versions
         INSERT INTO reado_books VALUES ('978', 'url', 'f', 'l');
         DROP TABLE library_matches;
         CREATE TABLE library_matches (
@@ -569,6 +570,7 @@ def test_old_catalog_editions_table_gets_the_ebook_status(tmp_path: Path) -> Non
     initialize_database(connection)
     connection.executescript(
         """
+        PRAGMA user_version = 0;  -- a database from before schema versions
         INSERT INTO reado_books VALUES ('978', 'url', 'f', 'l');
         DROP TABLE catalog_editions;
         CREATE TABLE catalog_editions (

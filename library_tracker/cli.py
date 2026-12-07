@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import time
 from collections import Counter
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
@@ -28,7 +29,8 @@ from library_tracker.config import (
     second_wishlist_owner,
     weekly_report_weekday,
 )
-from library_tracker.database import open_database
+from library_tracker.database import DatabaseVersionError, open_database
+from library_tracker.logging_config import configure_logging, get_logger, log_run
 from library_tracker.models import Loan, ReadoListType
 from library_tracker.output import (
     format_database_status,
@@ -80,6 +82,8 @@ from library_tracker.telegram_messages import (
     format_weekly_report,
     overview_book_keys,
 )
+
+_logger = get_logger("cli")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -419,9 +423,27 @@ def _run_sync(*, telegram: bool, always: bool = False) -> int:
     client = _telegram_client() if telegram else None
     with open_database() as connection:
         run_id = start_sync_run(connection, _timestamp())
+    with log_run(run_id):
+        return _run_logged_sync(run_id, client, always=always)
+
+
+def _run_logged_sync(run_id: int, client: TelegramClient | None, *, always: bool) -> int:
+    started = time.monotonic()
+    _logger.info("Täglicher Lauf gestartet")
     report = run_sync()
     with open_database() as connection:
         finish_sync_run(connection, run_id, _timestamp(), report.warnings)
+    for warning in report.warnings:
+        _logger.warning("Warnung: %s", warning)
+    _logger.info(
+        "Täglicher Lauf beendet",
+        extra={
+            "duration_s": round(time.monotonic() - started, 1),
+            "warnings": len(report.warnings),
+            "added": len(report.added_titles),
+            "removed": len(report.removed_titles),
+        },
+    )
     if report.scrape is not None:
         print_scrape_result(report.scrape)
     if report.added_titles:
@@ -502,7 +524,7 @@ def _send_weekly_report_if_due(client: TelegramClient, loans: list[Loan]) -> Non
             )
         print("Telegram weekly report sent.")
     except Exception as error:  # noqa: BLE001 - the daily overview matters more
-        print(f"Wochenbericht konnte nicht gesendet werden: {error}")
+        _logger.warning("Wochenbericht konnte nicht gesendet werden: %s", error, exc_info=True)
 
 
 def _run_weekly_report(*, telegram: bool) -> int:
@@ -524,7 +546,7 @@ def _rare_chance_books() -> set[str]:
     try:
         return get_rare_chance_books()
     except Exception as error:  # noqa: BLE001 - the overview matters more than the marker
-        print(f"Seltene Chance konnte nicht berechnet werden: {error}")
+        _logger.warning("Seltene Chance konnte nicht berechnet werden: %s", error, exc_info=True)
         return set()
 
 
@@ -595,55 +617,12 @@ def _run_telegram_test() -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    configure_logging()
     try:
-        if args.command in (None, "scrape"):
-            return _run_scrape(telegram=bool(getattr(args, "telegram", False)))
-        if args.command == "telegram-test":
-            return _run_telegram_test()
-        if args.command == "status":
-            return _run_status(telegram=bool(args.telegram))
-        if args.command == "demo":
-            return _run_demo(args.db)
-        if args.command == "history":
-            return _run_history(str(args.media_number))
-        if args.command == "loan-stats":
-            return _run_loan_stats(
-                top=args.top, min_days=int(args.min_days), telegram=bool(args.telegram)
-            )
-        if args.command == "reado-wishlist":
-            return _run_reado(headless=bool(args.headless), wishlist_only=True)
-        if args.command == "reado-sync":
-            return _run_reado(headless=bool(args.headless), wishlist_only=False)
-        if args.command == "openlibrary-resolve":
-            return _run_openlibrary_resolve()
-        if args.command == "googlebooks-resolve":
-            return _run_googlebooks_resolve()
-        if args.command == "dnb-editions":
-            return _run_dnb_editions()
-        if args.command == "openlibrary-link-titles":
-            return _run_openlibrary_link_titles()
-        if args.command == "openlibrary-editions":
-            return _run_openlibrary_editions(refresh=bool(args.refresh))
-        if args.command == "match-report":
-            return _run_match_report()
-        if args.command == "missing-books":
-            return _run_missing_books(telegram=bool(args.telegram))
-        if args.command == "match-books":
-            return _run_match_books()
-        if args.command == "merkliste-add":
-            return _run_merkliste_add()
-        if args.command == "merkliste-cleanup":
-            return _run_merkliste_cleanup()
-        if args.command == "weekly-report":
-            return _run_weekly_report(telegram=bool(args.telegram))
-        if args.command == "sync":
-            return _run_sync(telegram=bool(args.telegram), always=bool(args.always))
-        if args.command == "library-search":
-            return _run_library_search(str(args.isbn))
-        if args.command == "library-match":
-            return _run_library_match(str(args.isbn))
+        return _dispatch(args)
     except (
         ConfigurationError,
+        DatabaseVersionError,
         LibraryClientError,
         ReadoError,
         OpenLibraryError,
@@ -651,7 +630,60 @@ def main(argv: Sequence[str] | None = None) -> int:
         DnbError,
         TelegramError,
     ) as exc:
+        _logger.error("%s", exc, extra={"error": type(exc).__name__})
         print(f"Error: {exc}")
         return 1
+    except Exception:
+        # Unexpected errors keep their traceback, now with time, run id and step.
+        _logger.exception("Unerwarteter Fehler in '%s'", args.command or "scrape")
+        raise
 
+
+def _dispatch(args: argparse.Namespace) -> int:
+    if args.command in (None, "scrape"):
+        return _run_scrape(telegram=bool(getattr(args, "telegram", False)))
+    if args.command == "telegram-test":
+        return _run_telegram_test()
+    if args.command == "status":
+        return _run_status(telegram=bool(args.telegram))
+    if args.command == "demo":
+        return _run_demo(args.db)
+    if args.command == "history":
+        return _run_history(str(args.media_number))
+    if args.command == "loan-stats":
+        return _run_loan_stats(
+            top=args.top, min_days=int(args.min_days), telegram=bool(args.telegram)
+        )
+    if args.command == "reado-wishlist":
+        return _run_reado(headless=bool(args.headless), wishlist_only=True)
+    if args.command == "reado-sync":
+        return _run_reado(headless=bool(args.headless), wishlist_only=False)
+    if args.command == "openlibrary-resolve":
+        return _run_openlibrary_resolve()
+    if args.command == "googlebooks-resolve":
+        return _run_googlebooks_resolve()
+    if args.command == "dnb-editions":
+        return _run_dnb_editions()
+    if args.command == "openlibrary-link-titles":
+        return _run_openlibrary_link_titles()
+    if args.command == "openlibrary-editions":
+        return _run_openlibrary_editions(refresh=bool(args.refresh))
+    if args.command == "match-report":
+        return _run_match_report()
+    if args.command == "missing-books":
+        return _run_missing_books(telegram=bool(args.telegram))
+    if args.command == "match-books":
+        return _run_match_books()
+    if args.command == "merkliste-add":
+        return _run_merkliste_add()
+    if args.command == "merkliste-cleanup":
+        return _run_merkliste_cleanup()
+    if args.command == "weekly-report":
+        return _run_weekly_report(telegram=bool(args.telegram))
+    if args.command == "sync":
+        return _run_sync(telegram=bool(args.telegram), always=bool(args.always))
+    if args.command == "library-search":
+        return _run_library_search(str(args.isbn))
+    if args.command == "library-match":
+        return _run_library_match(str(args.isbn))
     return 2

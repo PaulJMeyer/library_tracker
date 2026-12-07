@@ -34,6 +34,7 @@ The daily run in the private runner reads READO, matches wishlist books against 
 - [x] remove books from the Merkliste once they are on a finished READO list (books still on a wishlist are kept, books back on a wishlist are added again)
 - [x] books deleted from the own wishlist in READO (without moving to another list) leave the Merkliste too, with all their editions; until now only books on a finished list or leaving the second wishlist were removed, so a book that had been on the wishlist and on "Gelesen" at the same time stayed after it was deleted from the wishlist. A wishlist that suddenly has no book at all removes nothing (rather a failed load) (December 2026)
 - [x] graphic novels, comics, mangas and very short alternative editions (under 80 pages) are not put on the Merkliste (status `other_title`); the exact READO ISBN is always added (December 2026)
+- [x] such graphic novels and short alternative editions that were added before are removed from the Merkliste again (e.g. the 47-page graphic novel of "Farm der Tiere"; page count from the Merkliste read; the exact READO ISBN and entries that are also the READO edition stay) (December 2026)
 - [x] e-books are neither shown nor put on the Merkliste; e-book entries already there are removed
 - [x] Merkliste removals really happen again: the checkbox values of the entries change with every login, so deleting after a new login found none of them, deleted nothing and reported all 78 other entries as gone; each entry is now deleted in the session that read the Merkliste, and the OPAC's answer "Einträge wurden gelöscht" is required (December 2026)
 - [x] numbered later parts of a series with their own name are no longer taken for the first book ("Red Rising - Zeitalter des Lichts, 1" and "Das dunkle Zeitalter, Teil 1/2" for "Red Rising"); they get the status `other_title` and are removed again (December 2026)
@@ -116,14 +117,14 @@ automatically (e.g. a careful title/author search with "Bitte prüfen").
 - [x] `status` command with database statistics (books, matches, open ISBNs, last run; runs are logged in `sync_runs`)
 - [x] code cleanup after the November merges: `open_database()`, one progress logger, title helpers in `titles.py`, shared wishlist SQL
 - [x] refactor after P1 (no behaviour change): Telegram messages moved from `output.py` to `telegram_messages.py` with one helper per section, shared `parse_german_date()` for due dates, `rows_per_book()` for counting all editions of a book together
-- [ ] structured logging for the scheduled run
+- [x] structured logging for the scheduled run: every line with UTC time, level, run id and pipeline step, start/end/duration of each step, warnings and errors as `WARNING`/`ERROR` (with traceback); `LOG_LEVEL`, `LOG_FORMAT=json`, `LOG_FILE` (December 2026, preparation for an own server)
 - [x] `ruff` for formatting and linting in CI
 
 ### P3 — Portfolio polish
 
 - [x] demo mode with sample data, so the pipeline can be tried without accounts (`demo`, offline catalog with fictional books)
 - [x] architecture diagram in the README (Mermaid: daily data flow, layers, deployment)
-- [ ] versioned schema migrations if the SQLite schema keeps changing
+- [x] versioned schema migrations: the schema version is stored in the database (`PRAGMA user_version`), new databases start at the current version, existing ones run only the missing migrations, each in its own transaction, after a backup copy (`<db>.backup-v<N>`); a database from a newer version is refused (December 2026)
 
 ## Long-term goal
 
