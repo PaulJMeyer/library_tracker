@@ -10,7 +10,7 @@ import pytest
 
 from library_tracker.clients.library import LibraryClient
 from library_tracker.database import get_connection, initialize_database
-from library_tracker.models import MemorizePage, MerklisteEntry
+from library_tracker.models import LibraryIsbnCandidateSource, MemorizePage, MerklisteEntry
 from library_tracker.repositories.library_matches import (
     save_catalog_edition,
     save_edition_memorize_result,
@@ -210,3 +210,68 @@ def test_entry_that_was_already_on_the_merkliste_is_kept(db: Path) -> None:
     assert remove_other_books_from_merkliste(entries, client, progress=lambda _: None) == []
     client.remove_entries.assert_not_called()
     assert _status(db) == "other_title"
+
+
+def _added(
+    path: Path, isbn: str, title: str, media: str, source: LibraryIsbnCandidateSource = "dnb"
+) -> None:
+    connection = get_connection(path)
+    save_catalog_edition(connection, WANTED, isbn, source, "now")
+    save_edition_memorize_result(connection, WANTED, isbn, "added", title, [media], "now")
+    connection.close()
+
+
+@pytest.mark.parametrize(
+    ("title", "pages"),
+    [("Westwell - Adam & Valerie", 47), ("Westwell - Adam & Valerie : Graphic Novel", None)],
+)
+def test_short_edition_added_earlier_is_removed(db: Path, title: str, pages: int | None) -> None:
+    """Graphic novels and editions under 80 pages added before they were skipped."""
+    from library_tracker.services.merkliste_cleanup import remove_other_books_from_merkliste
+
+    _added(db, OTHER, title, "M1", source="openlibrary_confirmed")
+    client = Mock(spec=LibraryClient)
+    client.remove_entries.return_value = True
+    entries: list[MerklisteEntry] = [
+        {"title": title, "uuid": "u1", "page": PAGE, "media_numbers": ["M1"], "pages": pages},
+        {"title": "Anderes Buch", "uuid": "u2", "page": PAGE, "media_numbers": ["M2"]},
+    ]
+
+    results = remove_other_books_from_merkliste(entries, client, progress=lambda _: None)
+
+    assert results == [(WANTED, title, "removed")]
+    client.remove_entries.assert_called_once_with(["u1"])
+    assert _status(db) == "other_title"
+    assert remove_other_books_from_merkliste(entries, client, progress=lambda _: None) == []
+
+
+def test_long_edition_and_the_reado_edition_are_kept(db: Path) -> None:
+    """The exact READO ISBN stays even when it is short; long editions stay too."""
+    from library_tracker.services.merkliste_cleanup import remove_other_books_from_merkliste
+
+    _added(db, WANTED, "Westwell - Adam & Valerie", "M0", source="reado")
+    _added(db, OTHER, "Westwell - Adam & Valerie", "M1")
+    client = Mock(spec=LibraryClient)
+    entries: list[MerklisteEntry] = [
+        {"title": "Westwell", "uuid": "u0", "page": PAGE, "media_numbers": ["M0"], "pages": 40},
+        {"title": "Westwell", "uuid": "u1", "page": PAGE, "media_numbers": ["M1"], "pages": 320},
+    ]
+
+    assert remove_other_books_from_merkliste(entries, client, progress=lambda _: None) == []
+    client.remove_entries.assert_not_called()
+    assert _status(db) == "added"
+
+
+def test_short_edition_that_is_also_the_reado_edition_is_kept(db: Path) -> None:
+    """Same catalog record as the READO ISBN: the entry stays."""
+    from library_tracker.services.merkliste_cleanup import remove_other_books_from_merkliste
+
+    _added(db, WANTED, "Westwell - Adam & Valerie", "M1", source="reado")
+    _added(db, OTHER, "Westwell - Adam & Valerie", "M1")
+    client = Mock(spec=LibraryClient)
+    entries: list[MerklisteEntry] = [
+        {"title": "Westwell", "uuid": "u1", "page": PAGE, "media_numbers": ["M1"], "pages": 47},
+    ]
+
+    assert remove_other_books_from_merkliste(entries, client, progress=lambda _: None) == []
+    client.remove_entries.assert_not_called()

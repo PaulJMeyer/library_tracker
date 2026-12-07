@@ -48,6 +48,7 @@ def scrape_library(client: LibraryClient | None = None) -> ScrapeResult:
                     "page": page,
                     "media_numbers": [copy["media_number"] for copy in item["copies"]],
                     "ebook": is_ebook_only(item["copies"]),
+                    "pages": item["pages"],
                 }
             )
             if item["overall_status"] != "entliehen":
