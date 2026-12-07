@@ -211,6 +211,7 @@ Owns SQLite infrastructure only:
 - complete schema initialization
 - migration from the legacy `reado_books.on_wishlist` column to list memberships
 - rebuild of `library_matches`/`catalog_editions` when their status CHECK constraint is older than the newest status
+- `catalog_editions.memorize_failures` added; editions already `failed` start at 1, so they do not warn again
 
 The schema is created with one `executescript()` block rather than many repeated setup calls.
 
@@ -341,8 +342,8 @@ Duplicates are removed. Books on either wishlist count as active.
 Stores the incremental catalog state:
 
 - `catalog_searches`: every ISBN searched in the Bremen catalog, with hit URL and time
-- `library_matches`: the first catalog hit per READO wishlist book and its Merkliste status (`added`, `already_listed`, `failed`, `needs_review`, `ebook`: only e-books of the online branch, never added; such Merkliste entries are removed; `other_title`: another book of the same series found by a title search, or an alternative edition that is a graphic novel/comic/manga or shorter than 80 pages, never added)
-- `catalog_editions`: every catalog edition found per wishlist book, with catalog title, copy numbers (identify the catalog record on the Merkliste) and Merkliste status
+- `library_matches`: the first catalog hit per READO wishlist book and its Merkliste status (`added`, `already_listed`, `failed` (retried with growing pauses; `catalog_editions.memorize_failures` counts failures in a row, only the first one is a warning), `needs_review`, `ebook`: only e-books of the online branch, never added; such Merkliste entries are removed; `other_title`: another book of the same series found by a title search, or an alternative edition that is a graphic novel/comic/manga or shorter than 80 pages, never added)
+- `catalog_editions`: every catalog edition found per wishlist book, with catalog title, copy numbers (identify the catalog record on the Merkliste), Merkliste status and failed attempts in a row (`memorize_failures`)
 - `get_active_wishlist_lists()` and `get_edition_statuses()`: current wishlists and Merkliste status of every found edition per book, for `missing-books`
 - `get_book_titles()`, `get_edition_sources()`, `get_titled_editions()`: known titles of each book (Open Library, Google Books, DNB, READO URL slug without the author) and where each edition came from, for the series check (`is_other_book`)
 - `get_wishlist_owners()`: which wishlists (own, second) are behind each catalog title, for the owner labels in Telegram; current wishlists count, for books on none any more the ones they were on
@@ -397,7 +398,7 @@ Orchestrates cached external metadata work:
 - direct catalog search for one ISBN
 - prioritized matching for one active READO wishlist book
 - `match_wishlist_books`: incremental search for all editions of all wishlist books (15 new ISBNs per book and run, books without a hit first, at most 150 ISBNs per run for further editions, recheck misses after 30 days)
-- `add_matches_to_merkliste`: open each found edition's catalog hit and follow only its "in die Merkliste" link; skips catalog records already on the Merkliste (copy numbers, title as fallback) and e-book-only records (status `ebook`); of several hits for one ISBN the first that is not e-book only is used (`_printed_hit`). An alternative edition from a title search that is another book of the same series is not added (status `other_title`, `is_other_book`); neither is an alternative edition that is a graphic novel, comic or manga or has fewer than `MIN_EDITION_PAGES` (80) pages (`is_adaptation`, page count from the hit page). English editions are only added when the catalog has no other edition that is not e-book only; once an edition turns out to be e-book only, the English editions of that book are tried in the same run. Before adding, editions marked `added`/`already_listed` whose copy numbers are no longer on the Merkliste are reset, so they are added again
+- `add_matches_to_merkliste`: open each found edition's catalog hit and follow only its "in die Merkliste" link; skips catalog records already on the Merkliste (copy numbers, title as fallback) and e-book-only records (status `ebook`); of several hits for one ISBN the first that is not e-book only is used (`_printed_hit`). An alternative edition from a title search that is another book of the same series is not added (status `other_title`, `is_other_book`); neither is an alternative edition that is a graphic novel, comic or manga or has fewer than `MIN_EDITION_PAGES` (80) pages (`is_adaptation`, page count from the hit page). English editions are only added when the catalog has no other edition that is not e-book only; once an edition turns out to be e-book only, the English editions of that book are tried in the same run. Before adding, editions marked `added`/`already_listed` whose copy numbers are no longer on the Merkliste are reset, so they are added again. A failed edition is retried after `retry_delay()` (1, 2, 4, 8, 16, then 30 days, with 3 hours of slack for later run starts); only its first failure returns `failed` (a warning in `sync`), later ones return `failed_again` and are only logged
 - `build_match_report`: diagnostic report from stored state
 - `build_missing_report`: active wishlist books (both wishlists) that are not on the Merkliste, with reason (`not_found`, `searching`, `ebook_only`, `needs_review`, `pending`), author and owner, for `missing-books` and `/fehlend`
 

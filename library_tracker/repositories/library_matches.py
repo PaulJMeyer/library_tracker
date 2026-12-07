@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from datetime import UTC, datetime, timedelta
 
 from library_tracker.config import ACTIVE_WISHLIST_ISBNS_SQL, WISHLIST_TYPES_SQL
 from library_tracker.models import LibraryIsbnCandidateSource
@@ -168,18 +169,46 @@ def save_catalog_edition(
         )
 
 
-def get_editions_to_memorize(connection: sqlite3.Connection) -> list[tuple[str, str]]:
+# A failed Merkliste attempt is retried after 1, 2, 4, 8, 16 and then every 30 days.
+MAX_RETRY_DAYS = 30
+# Runs start at slightly different times; a retry due "tomorrow" must not slip a day.
+RETRY_SLACK = timedelta(hours=3)
+
+
+def retry_delay(failures: int) -> timedelta:
+    """Pause before the next attempt after `failures` failed attempts in a row."""
+    return timedelta(days=min(2 ** max(failures - 1, 0), MAX_RETRY_DAYS))
+
+
+def retry_due(failures: int, checked_at: str | None, now: datetime) -> bool:
+    if checked_at is None:
+        return True
+    try:
+        last = datetime.fromisoformat(checked_at)
+    except ValueError:
+        return True
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=UTC)
+    return now >= last + retry_delay(failures) - RETRY_SLACK
+
+
+def get_editions_to_memorize(
+    connection: sqlite3.Connection, now: datetime | None = None
+) -> list[tuple[str, str]]:
     """(reado_isbn, edition isbn) of active wishlist editions not yet on the Merkliste.
 
     English editions only count when no other edition of the book is in the catalog.
     E-book-only editions do not count as such an edition: they are never put on the
     Merkliste, so they must not keep an English print edition off it.
+    Failed editions are only retried once their pause is over (see `retry_delay`).
     """
+    now = now or datetime.now(UTC)
     return [
         (str(reado_isbn), str(isbn))
-        for reado_isbn, isbn in connection.execute(
+        for reado_isbn, isbn, status, failures, checked_at in connection.execute(
             f"""
-            SELECT ce.reado_isbn, ce.isbn
+            SELECT ce.reado_isbn, ce.isbn, ce.memorize_status, ce.memorize_failures,
+                   ce.memorize_checked_at
             FROM catalog_editions AS ce
             WHERE ce.reado_isbn IN ({ACTIVE_WISHLIST_ISBNS_SQL})
               AND (ce.memorize_status IS NULL OR ce.memorize_status = 'failed')
@@ -203,6 +232,7 @@ def get_editions_to_memorize(connection: sqlite3.Connection) -> list[tuple[str, 
                 ce.isbn
             """
         )
+        if status != "failed" or retry_due(int(failures or 0), checked_at, now)
     ]
 
 
@@ -246,13 +276,16 @@ def save_edition_memorize_result(
     catalog_title: str | None,
     media_numbers: list[str],
     checked_at: str,
-) -> None:
+) -> int:
+    """Store the result of a Merkliste attempt. Returns the failed attempts in a row
+    (0 unless `status` is 'failed')."""
     with connection:
         connection.execute(
             """
             UPDATE catalog_editions
             SET memorize_status = ?, catalog_title = COALESCE(?, catalog_title),
-                media_numbers = COALESCE(?, media_numbers), memorize_checked_at = ?
+                media_numbers = COALESCE(?, media_numbers), memorize_checked_at = ?,
+                memorize_failures = CASE WHEN ? = 'failed' THEN memorize_failures + 1 ELSE 0 END
             WHERE reado_isbn = ? AND isbn = ?
             """,
             (
@@ -260,10 +293,15 @@ def save_edition_memorize_result(
                 catalog_title,
                 " ".join(media_numbers) or None,
                 checked_at,
+                status,
                 reado_isbn,
                 isbn,
             ),
         )
+        row = connection.execute(
+            "SELECT memorize_failures FROM catalog_editions WHERE reado_isbn = ? AND isbn = ?",
+            (reado_isbn, isbn),
+        ).fetchone()
         # Keep the first match's status in sync for the match report.
         connection.execute(
             """
@@ -274,6 +312,7 @@ def save_edition_memorize_result(
             """,
             (status, catalog_title, checked_at, reado_isbn, isbn),
         )
+    return int(row[0]) if row else 0
 
 
 def get_active_wishlist_lists(connection: sqlite3.Connection) -> dict[str, frozenset[str]]:

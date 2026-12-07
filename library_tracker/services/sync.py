@@ -182,9 +182,15 @@ def run_library_steps(
     if results:
         report.added_titles = [title for _, title, status in results if status == "added"]
         report.review_titles = [title for _, title, status in results if status == "needs_review"]
-        failed = sum(status == "failed" for _, _, status in results)
+        # Only new failures warn; repeated ones ("failed_again") are retried with growing
+        # pauses and stay quiet, so they do not force a Telegram message every day.
+        failed = [title for _, title, status in results if status == "failed"]
         if failed:
-            report.warnings.append(f"{failed} Titel nicht auf die Merkliste gesetzt")
+            report.warnings.append(
+                f"{len(failed)} Titel nicht auf die Merkliste gesetzt: "
+                + ", ".join(failed)
+                + " (neuer Versuch morgen, danach seltener)"
+            )
 
     if report.added_titles or report.removed_titles:
         # A fresh session: after adding or removing entries, paging through the

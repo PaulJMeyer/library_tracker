@@ -177,6 +177,8 @@ CREATE TABLE IF NOT EXISTS catalog_editions (
         )
     ),
     memorize_checked_at TEXT,
+    -- Failed Merkliste attempts in a row: retried with growing pauses, warned once.
+    memorize_failures INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (reado_isbn, isbn),
     FOREIGN KEY (reado_isbn) REFERENCES reado_books(isbn13) ON DELETE CASCADE
 );
@@ -265,6 +267,7 @@ def initialize_database(connection: sqlite3.Connection) -> None:
         _seed_catalog_editions(connection)
         _migrate_telegram_overview_books(connection)
         _migrate_dnb_search_version(connection)
+        _migrate_memorize_failures(connection)
 
 
 def _get_table_columns(connection: sqlite3.Connection, table_name: str) -> set[str]:
@@ -301,6 +304,19 @@ def _migrate_dnb_search_version(connection: sqlite3.Connection) -> None:
         connection.execute(
             "ALTER TABLE dnb_lookups ADD COLUMN search_version INTEGER NOT NULL DEFAULT 1"
         )
+
+
+def _migrate_memorize_failures(connection: sqlite3.Connection) -> None:
+    """Editions that already failed before the counter existed were warned about
+    already, so they count as failed once (the next failure warns no more)."""
+    if "memorize_failures" in _get_table_columns(connection, "catalog_editions"):
+        return
+    connection.execute(
+        "ALTER TABLE catalog_editions ADD COLUMN memorize_failures INTEGER NOT NULL DEFAULT 0"
+    )
+    connection.execute(
+        "UPDATE catalog_editions SET memorize_failures = 1 WHERE memorize_status = 'failed'"
+    )
 
 
 def _seed_catalog_editions(connection: sqlite3.Connection) -> None:

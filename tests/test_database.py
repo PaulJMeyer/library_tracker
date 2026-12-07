@@ -48,3 +48,25 @@ def test_migrates_old_reado_wishlist_schema(tmp_path: Path) -> None:
 
     assert "on_wishlist" not in columns
     assert membership == ("9780000000106", "wishlist", 1)
+
+
+def test_existing_failed_editions_count_as_failed_once(tmp_path: Path) -> None:
+    """Editions that failed before the counter existed were already warned about."""
+    connection = get_connection(tmp_path / "old.db")
+    initialize_database(connection)
+    connection.execute("ALTER TABLE catalog_editions DROP COLUMN memorize_failures")
+    connection.execute("INSERT INTO reado_books VALUES ('1', 'url', 'f', 'l')")
+    connection.executemany(
+        "INSERT INTO catalog_editions (reado_isbn, isbn, source, found_at, memorize_status)"
+        " VALUES ('1', ?, 'dnb', 'now', ?)",
+        [("a", "failed"), ("b", "added")],
+    )
+    connection.commit()
+
+    initialize_database(connection)
+    rows = connection.execute(
+        "SELECT isbn, memorize_failures FROM catalog_editions ORDER BY isbn"
+    ).fetchall()
+    connection.close()
+
+    assert rows == [("a", 1), ("b", 0)]
