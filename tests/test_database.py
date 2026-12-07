@@ -131,3 +131,28 @@ def test_database_from_a_newer_version_is_refused(tmp_path: Path) -> None:
             initialize_database(connection)
     finally:
         connection.close()
+
+
+def test_migration_2_counts_existing_failed_editions_once(tmp_path: Path) -> None:
+    """Editions that failed before the counter existed were already warned about."""
+    connection = get_connection(tmp_path / "v1.db")
+    initialize_database(connection)
+    connection.execute("ALTER TABLE catalog_editions DROP COLUMN memorize_failures")
+    connection.execute("INSERT INTO reado_books VALUES ('1', 'url', 'f', 'l')")
+    connection.executemany(
+        "INSERT INTO catalog_editions (reado_isbn, isbn, source, found_at, memorize_status)"
+        " VALUES ('1', ?, 'dnb', 'now', ?)",
+        [("a", "failed"), ("b", "added")],
+    )
+    connection.execute("PRAGMA user_version = 1")
+    connection.commit()
+
+    initialize_database(connection)
+    rows = connection.execute(
+        "SELECT isbn, memorize_failures FROM catalog_editions ORDER BY isbn"
+    ).fetchall()
+    version = get_schema_version(connection)
+    connection.close()
+
+    assert rows == [("a", 1), ("b", 0)]
+    assert version == SCHEMA_VERSION == 2

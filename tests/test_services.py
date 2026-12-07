@@ -392,3 +392,32 @@ def test_run_sync_keeps_first_read_when_reread_is_incomplete() -> None:
     assert scrape.call_args_list[1].args == (fresh,)  # re-read in a new session
     assert report.scrape is full
     assert report.warnings == ["Merkliste nach dem Ergänzen unvollständig gelesen"]
+
+
+def test_run_sync_warns_only_about_new_merkliste_failures() -> None:
+    from library_tracker.services import sync
+
+    scrape_result = {"total_entries": 1, "items": [], "loans": [], "all_titles": [], "entries": []}
+    with (
+        patch.object(sync, "plan_reado_lists", return_value=_plan(("wishlist",))),
+        patch.object(sync, "sync_lists", side_effect=one_book_lists),
+        patch.object(sync, "resolve_openlibrary"),
+        patch.object(sync, "resolve_googlebooks"),
+        patch.object(sync, "link_googlebooks_titles"),
+        patch.object(sync, "sync_openlibrary_editions"),
+        patch.object(sync, "lookup_dnb_editions"),
+        patch.object(sync, "match_wishlist_books", return_value=None),
+        patch.object(sync, "scrape_library", return_value=scrape_result),
+        patch.object(sync, "clean_up_merkliste", return_value=[]),
+        patch.object(
+            sync,
+            "add_matches_to_merkliste",
+            return_value=[("1", "Neu kaputt", "failed"), ("2", "Alt kaputt", "failed_again")],
+        ),
+        patch.object(sync, "log"),
+    ):
+        report = sync.run_sync(client=Mock(spec=LibraryClient), log=lambda _: None)
+
+    assert report.warnings == [
+        "1 Titel nicht auf die Merkliste gesetzt: Neu kaputt (neuer Versuch morgen, danach seltener)"
+    ]

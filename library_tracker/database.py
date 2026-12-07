@@ -184,6 +184,8 @@ CREATE TABLE IF NOT EXISTS catalog_editions (
         )
     ),
     memorize_checked_at TEXT,
+    -- Failed Merkliste attempts in a row: retried with growing pauses, warned once.
+    memorize_failures INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (reado_isbn, isbn),
     FOREIGN KEY (reado_isbn) REFERENCES reado_books(isbn13) ON DELETE CASCADE
 );
@@ -436,9 +438,29 @@ def _migrate_before_versioning(connection: sqlite3.Connection) -> None:
     _migrate_dnb_search_version(connection)
 
 
+def _migrate_memorize_failures(connection: sqlite3.Connection) -> None:
+    """Version 2: count failed Merkliste attempts per edition.
+
+    Editions that already failed were warned about before, so they count as failed
+    once and the next failure warns no more. (The column can already exist when
+    migration 1 rebuilt the table from the current schema; nothing wrote it before.)"""
+    if "memorize_failures" not in _get_table_columns(connection, "catalog_editions"):
+        connection.execute(
+            "ALTER TABLE catalog_editions ADD COLUMN memorize_failures INTEGER NOT NULL DEFAULT 0"
+        )
+    connection.execute(
+        "UPDATE catalog_editions SET memorize_failures = 1"
+        " WHERE memorize_status = 'failed' AND memorize_failures = 0"
+    )
+
+
 # Append only: never change, reorder or remove a released migration. Migration N
 # brings a database from version N-1 to N; SCHEMA_VERSION is the newest one.
 MIGRATIONS: tuple[tuple[str, Callable[[sqlite3.Connection], None]], ...] = (
     ("Schema-Anpassungen aus der Zeit vor den Versionsnummern", _migrate_before_versioning),
+    (
+        "Fehlversuche je Ausgabe zählen (catalog_editions.memorize_failures)",
+        _migrate_memorize_failures,
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)

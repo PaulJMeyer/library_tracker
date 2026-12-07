@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -277,10 +278,42 @@ def test_failed_merkliste_add_is_retried(db: Path) -> None:
 
     client = Mock(spec=LibraryClient)
     client.search_catalog_by_isbn.side_effect = LibraryClientError("down")
-    assert add_matches_to_merkliste([], client, progress=lambda _: None) == [
-        ("9781111111111", "9783000000001", "failed")
-    ]
-    assert len(add_matches_to_merkliste([], client, progress=lambda _: None)) == 1
+    start = datetime(2026, 12, 1, 2, 17, tzinfo=UTC)
+
+    def run(day: float) -> list[tuple[str, str, str]]:
+        when = start + timedelta(days=day)
+        with patch("library_tracker.services.library_matching._now", return_value=when):
+            return add_matches_to_merkliste([], client, progress=lambda _: None)
+
+    # The first failure is reported ("failed" leads to a warning) ...
+    assert run(0) == [("9781111111111", "9783000000001", "failed")]
+    # ... and not retried again on the same day.
+    assert run(0.1) == []
+    # Next day (even if the run starts a little earlier): retried, quietly.
+    assert run(0.95) == [("9781111111111", "9783000000001", "failed_again")]
+    # Then after 2, 4, 8, 16 and at most 30 days.
+    assert run(2.5) == []
+    assert run(2.95) == [("9781111111111", "9783000000001", "failed_again")]
+    assert run(6.5) == []
+    assert run(6.95) == [("9781111111111", "9783000000001", "failed_again")]
+
+    # A success resets the counter: the next failure is reported again.
+    client.search_catalog_by_isbn.side_effect = None
+    client.search_catalog_by_isbn.return_value = [BASE]
+    client.get_page.return_value = (SINGLE_HIT, BASE)
+    assert run(15) == [("9781111111111", "Der Adept des Assassinen", "added")]
+    connection = get_connection(db)
+    connection.execute("UPDATE catalog_editions SET memorize_status = NULL")
+    connection.commit()
+    connection.close()
+    client.search_catalog_by_isbn.side_effect = LibraryClientError("down")
+    assert run(16) == [("9781111111111", "9783000000001", "failed")]
+
+
+def test_retry_delay_grows_to_thirty_days() -> None:
+    from library_tracker.repositories.library_matches import retry_delay
+
+    assert [retry_delay(n).days for n in range(1, 8)] == [1, 2, 4, 8, 16, 30, 30]
 
 
 def test_match_report_uses_stored_results(db: Path) -> None:

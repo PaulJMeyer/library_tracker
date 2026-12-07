@@ -358,7 +358,11 @@ def _editions_to_memorize(connection: sqlite3.Connection) -> Iterator[tuple[str,
     an English edition of the same book eligible in the same run."""
     seen: set[tuple[str, str]] = set()
     while True:
-        todo = [edition for edition in get_editions_to_memorize(connection) if edition not in seen]
+        todo = [
+            edition
+            for edition in get_editions_to_memorize(connection, _now())
+            if edition not in seen
+        ]
         if not todo:
             return
         for edition in todo:
@@ -378,8 +382,9 @@ def add_matches_to_merkliste(
     Uses only the catalog's 'in die Merkliste' link (never orders or paid reservations).
     An edition counts as already listed when one of its copy numbers is on the Merkliste
     (same catalog record); without copy numbers the title is compared instead.
-    Returns [(reado_isbn, catalog_title, status)] with status added/already_listed/failed/
-    needs_review (an alternative edition that is a single volume of a multi-volume
+    Returns [(reado_isbn, catalog_title, status)] with status added/already_listed/failed
+    (first failure)/failed_again (failed before as well; stored as 'failed', retried
+    after a growing pause, see `retry_delay`)/needs_review (an alternative edition that is a single volume of a multi-volume
     edition, not added)/ebook (only e-books of the online branch, not added)/
     other_title (another book of the same series, found by a title search, or an
     alternative edition that is a graphic novel/comic/manga or shorter than
@@ -444,7 +449,7 @@ def add_matches_to_merkliste(
             except LibraryClientError as exc:
                 progress(f"  Merkliste-Fehler bei {edition_isbn}: {exc}")
                 status = "failed"
-            save_edition_memorize_result(
+            failures = save_edition_memorize_result(
                 connection,
                 reado_isbn,
                 edition_isbn,
@@ -453,6 +458,10 @@ def add_matches_to_merkliste(
                 media_numbers,
                 _timestamp(),
             )
+            if failures > 1:
+                # Already reported when it failed the first time: no new warning.
+                progress(f"  {title or edition_isbn}: {failures}. Fehlversuch in Folge")
+                status = "failed_again"
             results.append((reado_isbn, title or edition_isbn, status))
         return results
 

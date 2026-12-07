@@ -48,6 +48,7 @@ The daily run in the private runner reads READO, matches wishlist books against 
 - [x] Merkliste re-read in a fresh library session after adding or removing entries (the old session only returned the first page)
 - [x] Merkliste pages are read by explicit position: the OPAC's "show" returns the page viewed last, so after availability pages or a delete the read stopped early (the check after a removal saw 0 of 78 entries and warned although the delete had worked)
 - [x] failing steps become warnings, the rest of the run continues
+- [x] an edition that cannot be put on the Merkliste warns only once (with its title) and is retried with growing pauses (1, 2, 4, 8, 16, then every 30 days) instead of every day, so a permanent failure no longer sends a Telegram message and fails the run every day (December 2026)
 - [x] an empty READO list is accepted, a list that failed to load is a warning and stays unchanged
 - [x] private runner repository; the public repository holds no personal data
 
