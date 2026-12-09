@@ -1,9 +1,97 @@
 # Library Tracker Roadmap
 
-**Current milestone:** base version complete (November 2026), extended until 28 November 2026 by a second READO wishlist, all editions on the Merkliste, Telegram only on changes and a code cleanup; December 2026: loan statistics, `status`, ruff in CI, an offline demo mode, the ⭐ "seltene Chance" marker and a weekly Telegram summary; P1 complete and fine-tuned (4 December: e-book removal fixed, other books of a series no longer put on the Merkliste; 6 December: books deleted from the own wishlist leave the Merkliste, graphic novels and very short editions are not added).
+**Status (December 2026):** the base version (November 2026) and **all P1 goals are complete**: on-time start and Telegram commands via a Cloudflare Worker, more useful Telegram messages (🆕, ⭐ "seltene Chance", loan reminders, weekly summary), loan statistics with `/top N` and a second READO wishlist. Since December 2026, Bestellbar books can be ordered for free from Telegram (`/bestellen`, with a confirmation step). The fine-tuning up to 7 December 2026 made the Merkliste sync reliable (removals really happen, other books of a series, graphic novels and short editions stay off, failed additions warn only once) and added structured logging and versioned database migrations.
 The daily run in the private runner reads READO, matches wishlist books against the Bremen catalog, keeps the library Merkliste in sync and sends a Telegram overview.
 
+## Next up
+
+1. **Renew loans from Telegram** (P2): a button under "Bald zurückgeben" with a confirmation step.
+2. **Return forecast** (P3): "vermutlich ab 3.12. wieder da" for loaned wishlist books, from due dates and past loan durations.
+3. **Own server** (long-term): choose the device (Steam Deck, free online server or Raspberry Pi); logging and schema migrations are already prepared for it.
+
+Features that change the Telegram message are done one after another, not in parallel.
+
+## Open
+
+### P2 — Loans and orders from Telegram (only with explicit confirmation)
+
+- [ ] renew loans with a button and a confirmation step (can reuse the button pattern of `/bestellen`: `CALLBACK_ACTIONS` in the Worker)
+
+### P2 — Books without an ISBN match
+
+- [ ] if further misses show up: careful title/author search in the catalog itself with "Bitte prüfen"
+
+### P3 — Statistics and visuals
+
+- [ ] return forecast ("vermutlich ab 3.12. wieder da") from due dates and past loan durations
+- [ ] weekly chart in Telegram (most loaned titles, longest on the wishlist, availability heatmap, branches)
+- [ ] static HTML dashboard: built with personal data in the private runner, with sample data as a public demo
+
+## Long-term goal
+
+### Own server
+
+The Cloudflare Worker is in place. Later the tracker should run on its own server.
+Which one is still open: Steam Deck, a free online server or a Raspberry Pi.
+
+- [ ] daily run as a timer on the server (replaces GitHub Actions and the Worker start)
+- [ ] Telegram bot via long polling: commands answered in seconds, no public address needed
+
+### Own app
+
+- [ ] once everything works: present the tracker as its own app, e.g. a web app (PWA) on the
+  phone home screen with the overview, statistics and buttons for renewals
+
 ## Done
+
+### P1 — Reliable start and interactive Telegram (complete)
+
+GitHub starts scheduled runs late or not at all on free accounts, and the bot
+could only send messages. A small Cloudflare Worker (free tier)
+
+- [x] starts the daily workflow on time via `workflow_dispatch` (replaces the GitHub `schedule`; 03:17 Berlin in summer and winter)
+- [x] receives Telegram messages through a webhook (only from the configured chat ID, with a secret token)
+- [x] starts a GitHub workflow for each command, which answers in Telegram (about 1–2 minutes): `/status`, `/top N`, `/fehlend` (wishlist books not on the Merkliste), `/bestellen` (free branch orders with buttons), `/lauf` (daily run now), `/hilfe`
+
+Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `command.yml` in the private runner.
+
+### P1 — More useful Telegram messages (complete)
+
+- [x] send only when something changed (`--always` to force)
+- [x] short weekly summary (`weekly-report`; sent by the daily run on Sundays, the first one on the next run; `WEEKLY_REPORT_WEEKDAY` changes the day, `0` turns it off): Merkliste changes, books that became available or loaned, ⭐ chances of the week, most loaned titles, current loans, wishlist and run status
+- [x] weekly summary fine-tuning: most loaned titles counted per book (all editions together, over all observed days), "(bestellbar)" behind books free only outside the Zentralbibliothek, due dates as "08.12.", singular/plural for new books and open ISBNs, "Noch … ISBNs zu suchen" left out when nothing is open
+- [x] mark titles that are new in the overview since the last sent message (🆕; also when a book moves from Bestellbar to Ausleihbar; the marker alone does not trigger a resend)
+- [x] easier to read: one short line per book (no shelf or branch, subtitle dropped), sorted by page count, shortest first
+- [x] "seltene Chance" ⭐: mark titles that are usually unavailable but available today (no free copy on at least 75 % of the observed days, all editions counted together); only for books with at least 4 weeks of data (`RARE_CHANCE_MIN_DAYS`, `RARE_CHANCE_MIN_QUOTA`); the marker alone does not trigger a resend
+- [x] show the same work only once in the Telegram message when several editions are on the Merkliste (also in "Neu auf der Merkliste")
+- [x] loan reminders: loans due in the next 3 days (and overdue ones) at the top of the Telegram message ("Bald zurückgeben"); while something is due the message is sent every day
+
+### P1 — Availability statistics (complete)
+
+- [x] loan quota per title from the daily availability snapshots (`loan-stats`; also the basis for "seltene Chance" ⭐)
+- [x] Telegram command for the X most loaned books (e.g. `/top 10`), sorted by loan quota, highest first
+
+### P1 — Second READO account (complete)
+
+- [x] monitor the wishlist of another READO account with the same rules (`READO_SECOND_WISHLIST_URL`, books go on the same library Merkliste)
+- [x] separate state per account: list membership is stored per READO list (`wishlist`, `second_wishlist`, finished lists), so it is known which account wants a book; matches and Merkliste entries are shared per book, a book leaves the Merkliste only when no wishlist has it any more (when it leaves either wishlist or moves to a finished list)
+- [x] show whose wishlist a book comes from under "Neu auf der Merkliste", "Von der Merkliste entfernt", "Bitte prüfen" and in the weekly summary ("(Name)" or "(du + Name)"; own books unmarked)
+- [x] separate section at the end of the Telegram message ("Von X's Wunschliste:" with available and orderable titles, name from `READO_SECOND_WISHLIST_NAME`)
+
+### Free branch orders from Telegram
+
+- [x] free branch orders ("Bestellung") with a button and a confirmation step, clearly separated from paid reservations: `/bestellen` lists the Bestellbar books with one button each; a tap checks the order at the library without sending it (pickup library `LIBRARY_PICKUP_BRANCH`, default Zentralbibliothek) and asks "✅ Ja, kostenlos bestellen" (valid 30 minutes, removed after the tap); only the free `doBestellung` is ever followed, never the paid `doVormerkung`, and an unrecognized order page sends nothing (December 2026)
+
+### Books without an ISBN match
+
+About 20 wishlist books have no catalog hit for any known ISBN. First check by hand
+which of them the library actually has; only then decide how to find them
+automatically (e.g. a careful title/author search with "Bitte prüfen").
+
+- [x] list of all wishlist books (both wishlists, with owner) that are not on the Merkliste, grouped by reason (`missing-books`, Telegram `/fehlend`)
+- [x] check the "not found" books by hand in the catalog (December 2026: only "Die Zeitmaschine" was there; others only as film, audio, e-book, other language or by another author)
+- [x] DNB title/author search reads all result pages, not only the first 50 records (the library's edition of "Die Zeitmaschine" was on a later page); books without a hit are looked up again once
+- [x] `missing-books` shows the German DNB title instead of the original title from Open Library, with composed accents
 
 ### Library foundation
 
@@ -52,66 +140,7 @@ The daily run in the private runner reads READO, matches wishlist books against 
 - [x] an empty READO list is accepted, a list that failed to load is a warning and stays unchanged
 - [x] private runner repository; the public repository holds no personal data
 
-## Next
-
-### P1 — Reliable start and interactive Telegram
-
-GitHub starts scheduled runs late or not at all on free accounts, and the bot
-could only send messages. A small Cloudflare Worker (free tier)
-
-- [x] starts the daily workflow on time via `workflow_dispatch` (replaces the GitHub `schedule`; 03:17 Berlin in summer and winter)
-- [x] receives Telegram messages through a webhook (only from the configured chat ID, with a secret token)
-- [x] starts a GitHub workflow for each command, which answers in Telegram (about 1–2 minutes): `/status`, `/top N`, `/fehlend` (wishlist books not on the Merkliste), `/bestellen` (free branch orders with buttons), `/lauf` (daily run now), `/hilfe`
-
-Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `command.yml` in the private runner.
-
-### P1 — More useful Telegram messages
-
-- [x] send only when something changed (`--always` to force)
-- [x] short weekly summary (`weekly-report`; sent by the daily run on Sundays, the first one on the next run; `WEEKLY_REPORT_WEEKDAY` changes the day, `0` turns it off): Merkliste changes, books that became available or loaned, ⭐ chances of the week, most loaned titles, current loans, wishlist and run status
-- [x] weekly summary fine-tuning: most loaned titles counted per book (all editions together, over all observed days), "(bestellbar)" behind books free only outside the Zentralbibliothek, due dates as "08.12.", singular/plural for new books and open ISBNs, "Noch … ISBNs zu suchen" left out when nothing is open
-- [x] mark titles that are new in the overview since the last sent message (🆕; also when a book moves from Bestellbar to Ausleihbar; the marker alone does not trigger a resend)
-- [x] easier to read: one short line per book (no shelf or branch, subtitle dropped), sorted by page count, shortest first
-- [x] "seltene Chance" ⭐: mark titles that are usually unavailable but available today (no free copy on at least 75 % of the observed days, all editions counted together); only for books with at least 4 weeks of data (`RARE_CHANCE_MIN_DAYS`, `RARE_CHANCE_MIN_QUOTA`); the marker alone does not trigger a resend
-- [x] show the same work only once in the Telegram message when several editions are on the Merkliste (also in "Neu auf der Merkliste")
-- [x] loan reminders: loans due in the next 3 days (and overdue ones) at the top of the Telegram message ("Bald zurückgeben"); while something is due the message is sent every day
-
-### P1 — Availability statistics
-
-- [x] loan quota per title from the daily availability snapshots (`loan-stats`; also the basis for "seltene Chance" ⭐)
-- [x] Telegram command for the X most loaned books (e.g. `/top 10`), sorted by loan quota, highest first
-
-### P1 — Second READO account
-
-- [x] monitor the wishlist of another READO account with the same rules (`READO_SECOND_WISHLIST_URL`, books go on the same library Merkliste)
-- [x] separate state per account: list membership is stored per READO list (`wishlist`, `second_wishlist`, finished lists), so it is known which account wants a book; matches and Merkliste entries are shared per book, a book leaves the Merkliste only when no wishlist has it any more (when it leaves either wishlist or moves to a finished list)
-- [x] show whose wishlist a book comes from under "Neu auf der Merkliste", "Von der Merkliste entfernt", "Bitte prüfen" and in the weekly summary ("(Name)" or "(du + Name)"; own books unmarked)
-- [x] separate section at the end of the Telegram message ("Von X's Wunschliste:" with available and orderable titles, name from `READO_SECOND_WISHLIST_NAME`)
-
-### P2 — Loans and orders from Telegram (only with explicit confirmation)
-
-- [ ] renew loans with a button and a confirmation step
-- [x] free branch orders ("Bestellung") with a button and a confirmation step, clearly separated from paid reservations: `/bestellen` lists the Bestellbar books with one button each; a tap checks the order at the library without sending it (pickup library `LIBRARY_PICKUP_BRANCH`, default Zentralbibliothek) and asks "✅ Ja, kostenlos bestellen" (valid 30 minutes, removed after the tap); only the free `doBestellung` is ever followed, never the paid `doVormerkung`, and an unrecognized order page sends nothing (December 2026)
-
-### P2 — Books without an ISBN match
-
-About 20 wishlist books have no catalog hit for any known ISBN. First check by hand
-which of them the library actually has; only then decide how to find them
-automatically (e.g. a careful title/author search with "Bitte prüfen").
-
-- [x] list of all wishlist books (both wishlists, with owner) that are not on the Merkliste, grouped by reason (`missing-books`, Telegram `/fehlend`)
-- [x] check the "not found" books by hand in the catalog (December 2026: only "Die Zeitmaschine" was there; others only as film, audio, e-book, other language or by another author)
-- [x] DNB title/author search reads all result pages, not only the first 50 records (the library's edition of "Die Zeitmaschine" was on a later page); books without a hit are looked up again once
-- [x] `missing-books` shows the German DNB title instead of the original title from Open Library, with composed accents
-- [ ] if further misses show up: careful title/author search in the catalog itself with "Bitte prüfen"
-
-### P3 — Statistics and visuals
-
-- [ ] return forecast ("vermutlich ab 3.12. wieder da") from due dates and past loan durations
-- [ ] weekly chart in Telegram (most loaned titles, longest on the wishlist, availability heatmap, branches)
-- [ ] static HTML dashboard: built with personal data in the private runner, with sample data as a public demo
-
-### P3 — Robustness and maintenance
+### Robustness and maintenance
 
 - [x] treat a READO list that is really empty differently from a list that failed to load (one warning when a list suddenly loses all its books)
 - [x] `status` command with database statistics (books, matches, open ISBNs, last run; runs are logged in `sync_runs`)
@@ -120,26 +149,11 @@ automatically (e.g. a careful title/author search with "Bitte prüfen").
 - [x] structured logging for the scheduled run: every line with UTC time, level, run id and pipeline step, start/end/duration of each step, warnings and errors as `WARNING`/`ERROR` (with traceback); `LOG_LEVEL`, `LOG_FORMAT=json`, `LOG_FILE` (December 2026, preparation for an own server)
 - [x] `ruff` for formatting and linting in CI
 
-### P3 — Portfolio polish
+### Portfolio polish
 
 - [x] demo mode with sample data, so the pipeline can be tried without accounts (`demo`, offline catalog with fictional books)
 - [x] architecture diagram in the README (Mermaid: daily data flow, layers, deployment)
 - [x] versioned schema migrations: the schema version is stored in the database (`PRAGMA user_version`), new databases start at the current version, existing ones run only the missing migrations, each in its own transaction, after a backup copy (`<db>.backup-v<N>`); a database from a newer version is refused (December 2026)
-
-## Long-term goal
-
-### Own server
-
-The Cloudflare Worker is in place. Later the tracker should run on its own server.
-Which one is still open: Steam Deck, a free online server or a Raspberry Pi.
-
-- [ ] daily run as a timer on the server (replaces GitHub Actions and the Worker start)
-- [ ] Telegram bot via long polling: commands answered in seconds, no public address needed
-
-### Own app
-
-- [ ] once everything works: present the tracker as its own app, e.g. a web app (PWA) on the
-  phone home screen with the overview, statistics and buttons for renewals
 
 ## Safety constraint
 
