@@ -8,11 +8,12 @@ Telegram bot that only sends cannot be asked anything. This small Worker
 Cloudflare cron (03:17 Berlin) ──► workflow_dispatch daily.yml ──► sync --telegram
 Telegram /status, /top 10 ──► Worker ──► workflow_dispatch command.yml ──► answer in Telegram
 Telegram /lauf ──────────────► Worker ──► workflow_dispatch daily.yml
+Telegram button (/bestellen) ─► Worker ──► workflow_dispatch command.yml ──► check / order, answer in Telegram
 ```
 
 The Worker never sees personal data. It accepts messages only from the configured
 chat, checks Telegram's secret token header, and forwards a command name and a
-number to the **private** runner repository. The workflow there reads the newest
+number (a count or a copy number) to the **private** runner repository. The workflow there reads the newest
 database artifact and answers in Telegram after about 1–2 minutes.
 
 | Command | What happens |
@@ -20,8 +21,31 @@ database artifact and answers in Telegram after about 1–2 minutes.
 | `/status` | `library-tracker status --telegram`: counts per list, matches, open ISBNs, last run |
 | `/top [N]` | `library-tracker loan-stats --telegram --top N`: the N most loaned Merkliste titles (default 10, at most 50) |
 | `/fehlend` | `library-tracker missing-books --telegram`: wishlist books that are not on the Merkliste, grouped by reason (not found, only e-book, single volume, still searching) |
+| `/bestellen` | `library-tracker order-list --telegram`: the Bestellbar books of the last daily run, one button each (see below) |
 | `/lauf` | starts the daily run now (waits if one is already running) |
 | `/hilfe` | list of commands (also for `/start` and any other text) |
+
+## Free branch orders with buttons (`/bestellen`)
+
+A book that is not free in the Zentralbibliothek but free in another branch can be
+ordered there for free. The OPAC shows the free order (`doBestellung`) and the paid
+reservation (`doVormerkung`, 1 €) under the same tab and labels both buttons "auswählen";
+library-tracker only ever follows `doBestellung` and refuses every link or form that
+mentions a reservation or a fee.
+
+1. `/bestellen` → list with one button per Bestellbar book (`ob:<copy number>`).
+2. Tap a book → the runner logs in with the pickup library (`LIBRARY_PICKUP_BRANCH`,
+   default Zentralbibliothek), checks that the book is Bestellbar right now and that the
+   library offers the free order, opens the order page **without sending it** and answers
+   with "✅ Ja, kostenlos bestellen" (`ok:<copy number>:<minute>`) and "✖️ Abbrechen" (`x`).
+3. Tap ✅ → the Worker removes the buttons (no second tap), ignores buttons older than
+   30 minutes, and the runner repeats every check before it sends the order and reports
+   the library's answer.
+
+If anything looks different from a free order (the book is loaned everywhere, the
+library offers only a reservation, the order page is not recognized), nothing is sent and
+Telegram says why; the structure of an unrecognized page goes to the runner's Actions log.
+`CALLBACK_ACTIONS` in `worker.js` is the place for further buttons (e.g. renewals).
 
 ## Setup
 
@@ -75,8 +99,10 @@ For another minute, change `17` in both triggers; for another hour, change the h
 ### 6. Connect Telegram
 
 Open `https://<worker>.<account>.workers.dev/setup?secret=<TELEGRAM_WEBHOOK_SECRET>` once.
-It registers the webhook (with the secret token) and the command menu, and should answer
-"✅ Webhook und Befehlsmenü eingerichtet". Then send `/status` to the bot.
+It registers the webhook (with the secret token, for messages and button taps) and the
+command menu, and should answer "✅ Webhook und Befehlsmenü eingerichtet". Then send
+`/status` to the bot. Open it again after a Worker update that adds commands or buttons
+(e.g. `/bestellen`), so Telegram also delivers button taps and shows the new menu.
 
 ## Development
 

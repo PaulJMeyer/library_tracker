@@ -1,8 +1,11 @@
 # Template for the PRIVATE runner repository.
 # Copy this file to `.github/workflows/command.yml` in the private repo.
 # The Cloudflare Worker (cloudflare-worker/ in the public repo) starts it for
-# Telegram commands such as /status, /top 10 or /fehlend. It only reads the newest
-# database artifact and answers in Telegram; it never uploads the database.
+# Telegram commands such as /status, /top 10 or /fehlend and for the buttons of
+# /bestellen. It only reads the newest database artifact and answers in Telegram;
+# it never uploads the database. The order commands log in to the library: only a
+# FREE branch order is ever sent, and only after the confirm button (never a paid
+# reservation / Vormerkung).
 
 name: Telegram command
 
@@ -12,12 +15,16 @@ on:
       command:
         description: "Bot command"
         type: choice
-        options: [status, top, fehlend]
+        options: [status, top, fehlend, bestellbar, bestellen-pruefen, bestellen]
         required: true
       count:
         description: "Number of titles for /top"
         type: string
         default: "10"
+      target:
+        description: "Copy number for bestellen-pruefen / bestellen (set by the Telegram button)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -56,7 +63,11 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           COMMAND: ${{ inputs.command }}
           COUNT: ${{ inputs.count }}
+          TARGET: ${{ inputs.target }}
           READO_SECOND_WISHLIST_NAME: ""  # same first name as in daily.yml (for /fehlend)
+          # Only used by bestellen-pruefen / bestellen (library login):
+          LIBRARY_USERNAME: ${{ secrets.LIBRARY_USERNAME }}
+          LIBRARY_PASSWORD: ${{ secrets.LIBRARY_PASSWORD }}
         run: |
           case "$COMMAND" in
             status) library-tracker status --telegram ;;
@@ -64,6 +75,14 @@ jobs:
               case "$COUNT" in ''|*[!0-9]*) COUNT=10 ;; esac
               library-tracker loan-stats --telegram --top "$COUNT" ;;
             fehlend) library-tracker missing-books --telegram ;;
+            bestellbar) library-tracker order-list --telegram ;;
+            bestellen-pruefen|bestellen)
+              case "$TARGET" in ''|*[!0-9]*) echo "Invalid copy number"; exit 1 ;; esac
+              if [ "$COMMAND" = "bestellen" ]; then
+                library-tracker order "$TARGET" --confirm --telegram
+              else
+                library-tracker order-preview "$TARGET" --telegram
+              fi ;;
           esac
 
       - name: Report failure in Telegram

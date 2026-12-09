@@ -22,6 +22,7 @@ READO is the source of truth for reading state. The daily `sync` command caches 
 - `output.py` — console and Markdown output, `merge_duplicate_items`
 - `telegram_messages.py` — Telegram overview and weekly summary (formatting only)
 - `bot_replies.py` — Telegram answers to bot commands (`status --telegram`, `loan-stats --telegram`)
+- `order_messages.py` + `services/branch_orders.py` + `parsers/branch_order.py` — free branch orders from Telegram (`/bestellen` → button → check → confirm within 30 min); only `doBestellung`, never `doVormerkung` (paid reservation)
 - `cloudflare-worker/` — JavaScript Worker: punctual daily start via `workflow_dispatch` and Telegram webhook for commands; forwards only command names, never personal data
 - `demo/` — offline demo (`library-tracker demo`): fictional sample data, `DemoLibraryClient` renders OPAC-like HTML; keep `demo/sample_data.py` free of real personal data
 - code style: `ruff check` and `ruff format` (line length 100) run in CI
