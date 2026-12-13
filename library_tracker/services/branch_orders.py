@@ -6,12 +6,14 @@ Telegram button through the Cloudflare Worker):
 1. ``order-list``: the Bestellbar books from the last daily run, one button each
    (``ob:<copy number>``).
 2. ``order-preview <copy number>``: log in with the pickup library, open the book's
-   Merkliste entry, check that the OPAC offers the free order ("doBestellung", state
-   "bestellbar"), open the order page *without sending it* and show what the
-   library shows, with a confirm button (``ok:<copy number>:<time>``) and a cancel
-   button. The Worker ignores confirm buttons older than 30 minutes.
+   Merkliste entry and check that the OPAC offers the free order ("doBestellung",
+   state "bestellbar"), WITHOUT opening that link, then ask with a confirm button
+   (``ok:<copy number>:<time>``) and a cancel button. The Worker ignores confirm
+   buttons older than 30 minutes.
 3. ``order <copy number> --confirm``: repeat every check of step 2 and only then
-   send the confirmation form; report the OPAC's answer.
+   open the doBestellung link, which places the order at once (2026-12-13: an
+   earlier version opened it in step 2 and so ordered before the confirmation);
+   report the OPAC's answer. Nothing on that page is submitted.
 
 A paid reservation ("Vormerkung", 1 Euro) is never sent: a book that is loaned
 everywhere only offers "doVormerkung" and is refused in step 2 and 3, and the
@@ -28,12 +30,9 @@ from library_tracker.clients.library import LibraryClient, LibraryClientError, p
 from library_tracker.logging_config import get_logger
 from library_tracker.models import Copy, CopyStatus
 from library_tracker.parsers.branch_order import (
-    OrderForm,
-    OrderPageError,
-    describe_form,
+    main_text,
     parse_availability_action,
     parse_availability_tab_url,
-    parse_order_form,
     parse_order_result,
 )
 from library_tracker.parsers.library import (
@@ -65,7 +64,6 @@ class OrderableBook:
 class OrderPreview:
     title: str
     media_number: str
-    form: OrderForm
 
 
 @dataclass(frozen=True)
@@ -211,34 +209,25 @@ def find_order_link(client: LibraryClient, media_number: str) -> tuple[str, str]
     raise OrderRefused("Das Buch ist nicht mehr auf der Merkliste.")
 
 
-def _open_order_form(client: LibraryClient, media_number: str, pickup: str) -> OrderPreview:
+def prepare_order(client: LibraryClient, media_number: str) -> OrderPreview:
+    """Every check up to the free order link; does NOT open it (that would order)."""
+    if not valid_media_number(media_number):
+        raise OrderRefused("Ungültige Exemplarnummer.")
+    title, _ = find_order_link(client, media_number)
+    return OrderPreview(title=title, media_number=media_number)
+
+
+def place_order(client: LibraryClient, media_number: str) -> PlacedOrder:
+    """Repeat every check of prepare_order, then open the free order link, which
+    places the order. Nothing on the resulting page is submitted."""
     if not valid_media_number(media_number):
         raise OrderRefused("Ungültige Exemplarnummer.")
     title, order_url = find_order_link(client, media_number)
-    html, page_url = client.open_order_page(order_url)
     try:
-        form = parse_order_form(html, page_url, pickup)
-    except OrderPageError as exc:
-        # The structure (not the values) goes to the private Actions log, to adapt
-        # the parser if the library changes the page.
-        _logger.warning("Bestellseite nicht erkannt: %s\n%s", exc, describe_form(html))
-        raise OrderRefused(f"Bestellseite nicht erkannt: {exc} Nichts bestellt.") from exc
-    return OrderPreview(title=title, media_number=media_number, form=form)
-
-
-def prepare_order(client: LibraryClient, media_number: str, pickup: str) -> OrderPreview:
-    """Everything up to the confirmation page; sends nothing."""
-    return _open_order_form(client, media_number, pickup)
-
-
-def place_order(client: LibraryClient, media_number: str, pickup: str) -> PlacedOrder:
-    """Repeat every check of prepare_order, then send the free order."""
-    preview = _open_order_form(client, media_number, pickup)
-    try:
-        html = client.submit_order(preview.form)
+        html, _ = client.place_free_order(order_url)
     except LibraryClientError as exc:
-        raise OrderRefused(f"{exc} Nichts bestellt.") from exc
+        raise OrderRefused(f"{exc} Bitte im Konto der Bibliothek nachsehen.") from exc
     result = parse_order_result(html)
-    if not result.ok:
-        _logger.warning("Bestellung nicht bestätigt: %s", result.message)
-    return PlacedOrder(title=preview.title, ok=result.ok, message=result.message)
+    # Page text to the private Actions log, to learn the OPAC's exact answer.
+    _logger.info("Antwort auf die Bestellung: %s", main_text(html)[:1500])
+    return PlacedOrder(title=title, ok=result.ok, message=result.message)

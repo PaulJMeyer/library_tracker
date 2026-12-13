@@ -21,12 +21,9 @@ from library_tracker.order_messages import (
     format_order_result,
 )
 from library_tracker.parsers.branch_order import (
-    OrderForm,
-    OrderPageError,
     is_order_url,
     parse_availability_action,
     parse_availability_tab_url,
-    parse_order_form,
     parse_order_result,
 )
 from library_tracker.repositories.availability import persist_items
@@ -67,22 +64,6 @@ def availability_tab(state: str, link: str | None) -> str:
     </main><div id="right"><h2>Vormerkungen (kostenpflichtig)</h2>1 Euro</div></body></html>"""
 
 
-def order_page(form_body: str, extra: str = "") -> str:
-    return f"""<html><body><main>{TAB_MENU}<h2>Bestellung</h2>{extra}
-    <form action="/webOPACClient/availability.do" method="post">
-    <input type="hidden" name="methodToCall" value="requestItem">
-    <input type="hidden" name="CSId" value="abc">
-    {form_body}
-    </form></main></body></html>"""
-
-
-PICKUP_SELECT = """<select name="location">
-<option value="61">Lesum</option><option value="10" selected>Zentralbibliothek</option>
-</select>"""
-SUBMIT = '<input type="submit" name="submitOrder" value="Bestellen">'
-CANCEL = '<input type="submit" name="cancel" value="Abbrechen">'
-
-
 # --- Parsers -------------------------------------------------------------------
 
 
@@ -117,42 +98,6 @@ def test_availability_tab_url_is_found_on_the_title_page() -> None:
     assert parse_availability_tab_url("<html></html>", BASE) is None
 
 
-def test_order_form_picks_the_pickup_library_and_the_order_button() -> None:
-    form = parse_order_form(order_page(PICKUP_SELECT + SUBMIT + CANCEL), BASE, "Zentralbibliothek")
-    assert form.action == BASE + "availability.do"
-    assert form.method == "post"
-    assert form.fields == {
-        "methodToCall": "requestItem",
-        "CSId": "abc",
-        "location": "10",
-        "submitOrder": "Bestellen",
-    }
-    assert form.button == "Bestellen"
-    assert form.pickup == "Zentralbibliothek"
-
-
-@pytest.mark.parametrize(
-    ("body", "message"),
-    [
-        (PICKUP_SELECT + SUBMIT + "<p>Vormerkgebühr: 1,- Euro</p>", "Vormerkung oder Kosten"),
-        ('<select name="location"><option>Lesum</option></select>' + SUBMIT, "Abholort"),
-        (PICKUP_SELECT + CANCEL, "genau einem"),
-        (PICKUP_SELECT + SUBMIT + '<input type="submit" name="b" value="Senden">', "genau einem"),
-    ],
-)
-def test_order_form_refuses_unclear_pages(body: str, message: str) -> None:
-    with pytest.raises(OrderPageError, match=message):
-        parse_order_form(order_page(body), BASE, "Zentralbibliothek")
-
-
-def test_order_form_refuses_a_login_page_and_pages_without_a_form() -> None:
-    login = '<main><form action="/webOPACClient/login.do"><input type="password" name="p"></form></main>'
-    with pytest.raises(OrderPageError, match="Login"):
-        parse_order_form(login, BASE, "Zentralbibliothek")
-    with pytest.raises(OrderPageError, match="Keine Bestellmaske"):
-        parse_order_form("<main><p>Fehler</p></main>", BASE, "Zentralbibliothek")
-
-
 def test_order_result_needs_a_success_message() -> None:
     ok = parse_order_result(
         '<main><div class="alert">Die Bestellung wurde erfolgreich durchgeführt.</div></main>'
@@ -175,19 +120,17 @@ def test_pickup_start_url() -> None:
         pickup_start_url("Mond")
 
 
-def test_client_never_opens_or_submits_a_reservation() -> None:
+def test_client_never_opens_a_reservation() -> None:
     session = Mock(spec=requests.Session)
     client = LibraryClient(session, "abc")
-    with pytest.raises(LibraryClientError):
-        client.open_order_page(BASE + "availability.do?methodToCall=doVormerkung&katkey=1")
-    for form in (
-        OrderForm(action=BASE + "availability.do?methodToCall=doVormerkung", method="post"),
-        OrderForm(action=BASE + "availability.do", method="post", fields={"fee": "1 Euro"}),
+    for url in (
+        BASE + "availability.do?methodToCall=doVormerkung&katkey=1",
+        BASE + "availability.do?methodToCall=doBestellung&x=Vormerkung",
+        BASE + "singleHit.do?methodToCall=showHit",
     ):
         with pytest.raises(LibraryClientError):
-            client.submit_order(form)
+            client.place_free_order(url)
     session.get.assert_not_called()
-    session.post.assert_not_called()
 
 
 def test_login_starts_in_the_pickup_profile() -> None:
@@ -252,15 +195,13 @@ def test_orderable_books_come_from_the_last_run(connection: sqlite3.Connection) 
 
 
 class FakeOpac:
-    """Merkliste with one entry per item; records every request."""
+    """Merkliste with one entry per item; records every opened order link."""
 
-    def __init__(self, items: list[Item], tab: str, page: str, answer: str = "") -> None:
+    def __init__(self, items: list[Item], tab: str, answer: str = "") -> None:
         self.items = items
         self.tab = tab
-        self.page = page
         self.answer = answer
-        self.opened: list[str] = []
-        self.submitted: list[OrderForm] = []
+        self.ordered: list[str] = []
 
     def get_all_memorize_pages(self) -> list[dict[str, Any]]:
         entries = [
@@ -272,41 +213,44 @@ class FakeOpac:
         return TAB_MENU, link
 
     def get_page(self, url: str) -> tuple[str, str]:
+        assert "doBestellung" not in url and "doVormerkung" not in url
         return self.tab, url
 
-    def open_order_page(self, url: str) -> tuple[str, str]:
-        self.opened.append(url)
-        return self.page, url
-
-    def submit_order(self, form: OrderForm) -> str:
-        self.submitted.append(form)
-        return self.answer
+    def place_free_order(self, url: str) -> tuple[str, str]:
+        self.ordered.append(url)
+        return self.answer, url
 
 
 def run(opac: FakeOpac, media_number: str, *, confirm: bool) -> Any:
     by_link = {f"{BASE}hit{i}": value for i, value in enumerate(opac.items)}
     with patch.object(branch_orders, "parse_availability_page", side_effect=by_link.__getitem__):
         action = place_order if confirm else prepare_order
-        return action(opac, media_number, "Zentralbibliothek")  # type: ignore[arg-type]
+        return action(opac, media_number)  # type: ignore[arg-type]
 
 
-GOOD_PAGE = order_page(PICKUP_SELECT + SUBMIT + CANCEL)
 SUCCESS = '<main><div class="alert">Ihre Bestellung wurde erfolgreich durchgeführt.</div></main>'
 
 
-def test_preview_opens_the_order_page_but_sends_nothing() -> None:
-    opac = FakeOpac([LOANED, ORDERABLE], availability_tab("bestellbar", ORDER_LINK), GOOD_PAGE)
+def test_preview_checks_everything_but_never_opens_the_order_link() -> None:
+    """Opening doBestellung orders at once (2026-12-13), so the check must not."""
+    opac = FakeOpac([LOANED, ORDERABLE], availability_tab("bestellbar", ORDER_LINK), SUCCESS)
     preview = run(opac, "1002", confirm=False)
-    assert preview.title == "Testbuch : Roman"
-    assert preview.form.pickup == "Zentralbibliothek"
-    assert len(opac.opened) == 1 and not opac.submitted
+    assert preview == OrderPreview("Testbuch : Roman", "1002")
+    assert opac.ordered == []
 
 
-def test_order_sends_the_form_after_all_checks() -> None:
-    opac = FakeOpac([ORDERABLE], availability_tab("bestellbar", ORDER_LINK), GOOD_PAGE, SUCCESS)
+def test_order_opens_the_free_order_link_once_after_all_checks() -> None:
+    opac = FakeOpac([ORDERABLE], availability_tab("bestellbar", ORDER_LINK), SUCCESS)
     placed = run(opac, "1002", confirm=True)
     assert placed.ok and "erfolgreich" in placed.message
-    assert opac.submitted[0].fields["location"] == "10"
+    assert len(opac.ordered) == 1 and "methodToCall=doBestellung" in opac.ordered[0]
+
+
+def test_order_with_an_unclear_answer_is_not_reported_as_done() -> None:
+    page = '<main><h2>Bestellung</h2><form><input type="submit" value="OK"></form></main>'
+    opac = FakeOpac([ORDERABLE], availability_tab("bestellbar", ORDER_LINK), page)
+    placed = run(opac, "1002", confirm=True)
+    assert not placed.ok
 
 
 @pytest.mark.parametrize(
@@ -333,19 +277,10 @@ def test_order_sends_the_form_after_all_checks() -> None:
 def test_order_is_refused_without_a_free_order(
     items: list[Item], tab: str, number: str, message: str
 ) -> None:
-    opac = FakeOpac(items, tab, GOOD_PAGE, SUCCESS)
+    opac = FakeOpac(items, tab, SUCCESS)
     with pytest.raises(OrderRefused, match=message):
         run(opac, number, confirm=True)
-    assert not opac.submitted
-
-
-def test_unknown_order_page_is_refused_and_not_sent() -> None:
-    page = order_page(PICKUP_SELECT + SUBMIT, extra="")
-    page = page.replace("requestItem", "Vormerkung")
-    opac = FakeOpac([ORDERABLE], availability_tab("bestellbar", ORDER_LINK), page, SUCCESS)
-    with pytest.raises(OrderRefused, match="nicht erkannt"):
-        run(opac, "1002", confirm=True)
-    assert not opac.submitted
+    assert opac.ordered == []
 
 
 # --- Telegram -----------------------------------------------------------------------
@@ -364,10 +299,12 @@ def test_order_list_has_one_button_per_book() -> None:
 
 
 def test_order_preview_has_a_dated_confirm_and_a_cancel_button() -> None:
-    form = OrderForm(action=BASE, method="post", button="Bestellen", pickup="Zentralbibliothek")
     now = 1_765_130_400.0
-    text, buttons = format_order_preview(OrderPreview("Testbuch", "1002", form), "Z", now=now)
+    text, buttons = format_order_preview(
+        OrderPreview("Testbuch", "1002"), "Zentralbibliothek", now=now
+    )
     assert "Kostenlos, keine Vormerkung" in text and "Zentralbibliothek" in text
+    assert "noch ist nichts bestellt" in text
     assert buttons == [
         [("✅ Ja, kostenlos bestellen", confirm_data("1002", now)), ("✖️ Abbrechen", "x")]
     ]

@@ -36,15 +36,17 @@ mentions a reservation or a fee.
 1. `/bestellen` → list with one button per Bestellbar book (`ob:<copy number>`).
 2. Tap a book → the runner logs in with the pickup library (`LIBRARY_PICKUP_BRANCH`,
    default Zentralbibliothek), checks that the book is Bestellbar right now and that the
-   library offers the free order, opens the order page **without sending it** and answers
+   library offers the free order, **without opening the order link** (opening it already
+   places the order at the library) and answers
    with "✅ Ja, kostenlos bestellen" (`ok:<copy number>:<minute>`) and "✖️ Abbrechen" (`x`).
 3. Tap ✅ → the Worker removes the buttons (no second tap), ignores buttons older than
-   30 minutes, and the runner repeats every check before it sends the order and reports
-   the library's answer.
+   30 minutes, and the runner repeats every check before it opens the free order link
+   (this places the order) and reports the library's answer. Nothing on the page after it
+   is submitted.
 
 If anything looks different from a free order (the book is loaned everywhere, the
-library offers only a reservation, the order page is not recognized), nothing is sent and
-Telegram says why; the structure of an unrecognized page goes to the runner's Actions log.
+library offers only a reservation), nothing is ordered and Telegram says why. The
+library's answer to an order goes to the runner's Actions log.
 `CALLBACK_ACTIONS` in `worker.js` is the place for further buttons (e.g. renewals).
 
 ## Setup

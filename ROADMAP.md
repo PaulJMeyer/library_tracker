@@ -80,7 +80,8 @@ Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `comman
 
 ### Free branch orders from Telegram
 
-- [x] free branch orders ("Bestellung") with a button and a confirmation step, clearly separated from paid reservations: `/bestellen` lists the Bestellbar books with one button each; a tap checks the order at the library without sending it (pickup library `LIBRARY_PICKUP_BRANCH`, default Zentralbibliothek) and asks "✅ Ja, kostenlos bestellen" (valid 30 minutes, removed after the tap); only the free `doBestellung` is ever followed, never the paid `doVormerkung`, and an unrecognized order page sends nothing (December 2026)
+- [x] free branch orders ("Bestellung") with a button and a confirmation step, clearly separated from paid reservations: `/bestellen` lists the Bestellbar books with one button each; a tap checks at the library that the free order is offered, without opening it (pickup library `LIBRARY_PICKUP_BRANCH`, default Zentralbibliothek) and asks "✅ Ja, kostenlos bestellen" (valid 30 minutes, removed after the tap); only the free `doBestellung` is ever followed, never the paid `doVormerkung` (December 2026)
+- [x] the check no longer orders: opening the `doBestellung` link already places the order (the library then only shows "OK"), and the first version opened it during the check, so "Unsichtbare Frauen" was ordered before the confirmation; now only "✅ Ja, kostenlos bestellen" opens it, and nothing on the page after it is submitted (13 December 2026)
 - [x] copy status shown as a link is read correctly: in the order session (started with the pickup library) the OPAC shows "bestellbar" and "entliehen bis …" as links with a hidden tooltip, the parser dropped them and took every copy for loaned, so "Unsichtbare Frauen" was refused although two branch copies could be ordered (13 December 2026)
 
 ### Books without an ISBN match
