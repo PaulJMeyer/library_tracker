@@ -9,7 +9,7 @@ import requests
 from library_tracker.config import LIBRARY_BASE_URL, require_env
 from library_tracker.isbn import normalize_isbn
 from library_tracker.models import MemorizePage
-from library_tracker.parsers.branch_order import OrderForm, contains_forbidden_word, is_order_url
+from library_tracker.parsers.branch_order import is_order_url
 from library_tracker.parsers.library import (
     extract_csid,
     parse_catalog_hit_urls,
@@ -228,22 +228,14 @@ class LibraryClient:
             raise LibraryClientError("Refusing to call a non-Merkliste catalog action.")
         _get(self.session, memorize_url)
 
-    def open_order_page(self, order_url: str) -> tuple[str, str]:
-        """Follow a free order link ("doBestellung"). Only shows the confirmation
-        page; never used for a reservation ("doVormerkung", 1 Euro)."""
+    def place_free_order(self, order_url: str) -> tuple[str, str]:
+        """Open a free order link ("doBestellung"): in a logged-in session this
+        PLACES the order (no further confirmation at the library). Only called
+        after the user's confirm button; never used for a reservation
+        ("doVormerkung", 1 Euro)."""
         if not is_order_url(order_url):
             raise LibraryClientError("Refusing to open anything but a free branch order.")
         return self.get_page(order_url)
-
-    def submit_order(self, form: OrderForm) -> str:
-        """Send the confirmation form of a free order. Refuses any form whose target
-        or fields mention a reservation or a fee."""
-        values = " ".join([form.action, *form.fields.keys(), *form.fields.values()])
-        if contains_forbidden_word(values):
-            raise LibraryClientError("Refusing to submit a form that is not a free order.")
-        if form.method == "post":
-            return _post(self.session, form.action, data=form.fields).text
-        return _get(self.session, form.action, params=form.fields).text
 
     def _relogin(self) -> None:
         fresh = LibraryClient.login()

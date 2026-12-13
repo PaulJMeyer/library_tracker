@@ -247,7 +247,7 @@ Responsibilities:
 - availability-page loading
 - account-page loading
 - ISBN catalog search
-- free branch orders: `login(start_url=pickup_start_url(...))` logs in from the pickup library's profile (opening the usual login page would reset it), `open_order_page()` follows only `doBestellung` links, `submit_order()` refuses any form that mentions a reservation or a fee
+- free branch orders: `login(start_url=pickup_start_url(...))` logs in from the pickup library's profile (opening the usual login page would reset it), `place_free_order()` opens only `doBestellung` links (which places the order at once) and refuses anything that mentions a reservation or a fee
 
 The client does not parse domain data itself; it delegates HTML interpretation to `parsers/library.py`.
 
@@ -313,7 +313,7 @@ All Bremen-specific HTML parsing lives in one place:
 
 ### `parsers/branch_order.py`
 
-The pages of a free branch order: the state and action link of the "Bestellung (kostenlos)/Vormerkung (1,- Euro)" tab (`parse_availability_action()`; both buttons are labelled "auswählen", only `doBestellung` vs. `doVormerkung` tells them apart), the order confirmation form (`parse_order_form()`: exactly one form, no word about a reservation or a fee, exactly one submit button besides cancel, the pickup library selectable; otherwise `OrderPageError`) and the answer after sending (`parse_order_result()`: success only when the OPAC says so). `describe_form()` logs the structure of an unrecognized page.
+The pages of a free branch order: the state and action link of the "Bestellung (kostenlos)/Vormerkung (1,- Euro)" tab (`parse_availability_action()`; both buttons are labelled "auswählen", only `doBestellung` vs. `doVormerkung` tells them apart), and the answer after opening the order link (`parse_order_result()`: success only when the OPAC says so). Opening `doBestellung` in a logged-in session already places the order (the page after it only has an "OK" button), so there is no form to check or submit.
 
 Parsing functions are deterministic and do not issue network requests.
 
@@ -438,7 +438,7 @@ Builds the weekly summary (`WeeklyReport`) of the 7 days ending today from the d
 
 ### `services/branch_orders.py`
 
-Free branch orders from Telegram in three steps: `get_orderable_books()` (books that were Bestellbar in the last daily run, from the database), `prepare_order()` (log in with the pickup library, find the Merkliste entry by copy number, require `bestellbar` and a `doBestellung` link, open and recognize the order form, send nothing) and `place_order()` (the same checks again, then `submit_order()`). Every refusal is an `OrderRefused` with a German reason for Telegram; a loaned book is refused because only a paid reservation would be possible.
+Free branch orders from Telegram in three steps: `get_orderable_books()` (books that were Bestellbar in the last daily run, from the database), `prepare_order()` (log in with the pickup library, find the Merkliste entry by copy number, require `bestellbar` and a `doBestellung` link, but do not open it) and `place_order()` (the same checks again, then `place_free_order()`, which orders). Every refusal is an `OrderRefused` with a German reason for Telegram; a loaned book is refused because only a paid reservation would be possible.
 
 ### `services/sync.py`
 
@@ -496,7 +496,7 @@ The refactored suite is smaller and more focused. It covers:
 - DNB lookups
 - Merkliste add (all editions, e-books, duplicates, other books of a series) and cleanup (finished books, wishlist books kept, wrongly added series books removed)
 - Telegram client and "send only on change"
-- free branch orders (order vs. reservation links, order form recognition, refusals, nothing sent without a free order, buttons)
+- free branch orders (order vs. reservation links, the check never opens the order link, refusals, nothing ordered without a free order, buttons)
 - schema creation, versioned migrations (backup, rollback of a failing migration, newer database refused)
 - structured logging (run id, step, JSON and text format, log file)
 - all repository areas

@@ -43,16 +43,14 @@ def format_order_list(books: list[OrderableBook], pickup: str) -> tuple[str, But
 def format_order_preview(
     preview: OrderPreview, pickup: str, *, now: float | None = None
 ) -> tuple[str, Buttons]:
-    form = preview.form
     lines = [
         "📦 <b>Bestellung bestätigen</b>",
         "",
         f"<b>{html.escape(short_title(preview.title))}</b>",
-        f"Abholung: {html.escape(form.pickup or pickup)}",
-        f"{FREE_NOTE} Der Button gilt 30 Minuten.",
+        f"Abholung: {html.escape(pickup)}",
+        f"{FREE_NOTE} Die Bibliothek bietet die Bestellung an; noch ist nichts bestellt.",
+        "Erst ✅ bestellt wirklich. Der Button gilt 30 Minuten.",
     ]
-    if form.button:
-        lines.append(f"<i>(Bibliothek: „{html.escape(form.button)}“)</i>")
     buttons = [
         [
             ("✅ Ja, kostenlos bestellen", confirm_data(preview.media_number, now)),

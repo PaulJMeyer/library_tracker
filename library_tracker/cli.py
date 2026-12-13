@@ -404,14 +404,12 @@ def _run_order(media_number: str, *, confirm: bool, telegram: bool) -> int:
     try:
         library = login_for_orders(pickup)
         if not confirm:
-            preview = prepare_order(library, media_number, pickup)
+            preview = prepare_order(library, media_number)
             text, buttons = format_order_preview(preview, pickup)
             reply(text, buttons)
-            print(
-                f"Order checked, nothing sent: {preview.title} -> {preview.form.pickup or pickup}"
-            )
+            print(f"Order checked, nothing ordered: {preview.title} -> {pickup}")
             return 0
-        placed = place_order(library, media_number, pickup)
+        placed = place_order(library, media_number)
     except (OrderRefused, LibraryClientError) as exc:
         reply(format_order_refused(str(exc)))
         print(f"Not ordered: {exc}")
