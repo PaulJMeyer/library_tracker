@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import worker, { berlinHour, handleUpdate, parseCommand, runScheduled, safeEqual } from "../worker.js";
+import worker, {
+  berlinHour,
+  handleCallback,
+  handleUpdate,
+  parseCallback,
+  parseCommand,
+  runScheduled,
+  safeEqual,
+} from "../worker.js";
 
 const env = {
   GITHUB_TOKEN: "gh-token",
@@ -33,6 +41,7 @@ test("parseCommand understands commands, bot suffixes and limits", () => {
   assert.deepEqual(parseCommand("/top abc"), { name: "top", count: 10 });
   assert.deepEqual(parseCommand("/lauf"), { name: "lauf" });
   assert.deepEqual(parseCommand("/fehlend"), { name: "fehlend" });
+  assert.deepEqual(parseCommand("/bestellen"), { name: "bestellen" });
   assert.deepEqual(parseCommand("/start"), { name: "hilfe" });
   assert.deepEqual(parseCommand("/foo"), { name: "unknown" });
   assert.equal(parseCommand("hallo"), null);
@@ -121,4 +130,56 @@ test("missing configuration is reported", async () => {
   const response = await worker.fetch(new Request("https://w.example/"), {});
   assert.equal(response.status, 500);
   assert.match(await response.text(), /GITHUB_TOKEN/);
+});
+
+const NOW = Date.parse("2026-12-07T18:00:00Z");
+const minute36 = (offsetMinutes = 0) => (Math.floor(NOW / 60000) - offsetMinutes).toString(36);
+const tap = (data, chatId = 42) => ({ id: "q1", data, message: { chat: { id: chatId }, message_id: 9 } });
+const methods = (calls) => calls.map((call) => call.url.split("/").pop());
+
+test("/bestellen asks the runner for the list of orderable books", async () => {
+  const { fn, calls } = fakeFetch();
+  assert.equal(await handleUpdate(update("/bestellen"), env, fn), "bestellen");
+  assert.deepEqual(calls[0].body.inputs, { command: "bestellbar" });
+});
+
+test("parseCallback accepts only known actions and copy numbers", () => {
+  assert.deepEqual(parseCallback("ob:2108210478"), { action: "ob", id: "2108210478", minute: null });
+  assert.deepEqual(parseCallback("ok:2108210478:z"), { action: "ok", id: "2108210478", minute: 35 });
+  assert.deepEqual(parseCallback("x"), { action: "x" });
+  assert.equal(parseCallback("vm:2108210478"), null);
+  assert.equal(parseCallback("ob:12"), null);
+  assert.equal(parseCallback("ob:12345;rm"), null);
+  assert.equal(parseCallback(undefined), null);
+});
+
+test("an order button starts only the check, without removing the list", async () => {
+  const { fn, calls } = fakeFetch();
+  assert.equal(await handleCallback(tap("ob:2108210478"), env, fn, NOW), "bestellen-pruefen");
+  assert.deepEqual(calls[0].body.inputs, { command: "bestellen-pruefen", target: "2108210478" });
+  assert.deepEqual(methods(calls), ["dispatches", "answerCallbackQuery"]);
+});
+
+test("a fresh confirm button removes its buttons and then orders", async () => {
+  const { fn, calls } = fakeFetch();
+  assert.equal(await handleCallback(tap(`ok:2108210478:${minute36(5)}`), env, fn, NOW), "bestellen");
+  assert.deepEqual(methods(calls), ["editMessageReplyMarkup", "dispatches", "answerCallbackQuery"]);
+  assert.deepEqual(calls[1].body.inputs, { command: "bestellen", target: "2108210478" });
+});
+
+test("an old or undated confirm button orders nothing", async () => {
+  for (const data of [`ok:2108210478:${minute36(31)}`, "ok:2108210478", `ok:2108210478:${minute36(-5)}`]) {
+    const { fn, calls } = fakeFetch();
+    assert.equal(await handleCallback(tap(data), env, fn, NOW), "expired");
+    assert.ok(!methods(calls).includes("dispatches"));
+  }
+});
+
+test("cancel removes the buttons; taps from other chats are ignored", async () => {
+  const cancel = fakeFetch();
+  assert.equal(await handleCallback(tap("x"), env, cancel.fn, NOW), "cancelled");
+  assert.deepEqual(methods(cancel.calls), ["editMessageReplyMarkup", "answerCallbackQuery"]);
+  const other = fakeFetch();
+  assert.equal(await handleCallback(tap(`ok:2108210478:${minute36()}`, 7), env, other.fn, NOW), "ignored");
+  assert.equal(other.calls.length, 0);
 });

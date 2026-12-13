@@ -9,6 +9,7 @@ import requests
 from library_tracker.config import LIBRARY_BASE_URL, require_env
 from library_tracker.isbn import normalize_isbn
 from library_tracker.models import MemorizePage
+from library_tracker.parsers.branch_order import OrderForm, contains_forbidden_word, is_order_url
 from library_tracker.parsers.library import (
     extract_csid,
     parse_catalog_hit_urls,
@@ -30,6 +31,26 @@ EXEMPLAR_TAB_URL = urljoin(
     "/webOPACClient/singleHit.do?methodToCall=activateTab&tab=showExemplarMemorizeActive",
 )
 CATALOG_SEARCH_URL = urljoin(LIBRARY_BASE_URL, "/webOPACClient/search.do")
+# Start page per pickup library ("Abholbibliothek auswählen" on the OPAC): a free
+# order goes to the library of the profile the session was started with.
+PICKUP_PROFILES = {
+    "Zentralbibliothek": "opacex10",
+    "Gröpelingen": "opacex50",
+    "Huchting": "opacex31",
+    "Lesum": "opacex61",
+    "Osterholz": "opacex20",
+    "Vahr": "opacex21",
+    "Vegesack": "opacex60",
+}
+
+
+def pickup_start_url(pickup: str) -> str:
+    profile = PICKUP_PROFILES.get(pickup)
+    if profile is None:
+        raise LibraryClientError(
+            f"Unbekannte Abholbibliothek '{pickup}' (möglich: {', '.join(PICKUP_PROFILES)})."
+        )
+    return urljoin(LIBRARY_BASE_URL, f"/webOPACClient/start.do?Login={profile}")
 
 
 # Shown by the OPAC after a delete that worked; missing when it ignored the request.
@@ -46,9 +67,13 @@ class LibraryClient:
         self.cs_id = cs_id
 
     @classmethod
-    def login(cls) -> LibraryClient:
+    def login(cls, *, start_url: str | None = None) -> LibraryClient:
+        """Log in. `start_url` logs in from a library profile instead (for orders:
+        the pickup library, see pickup_start_url). Opening the usual login page
+        would reset the profile (checked 2026-12-07: the OPAC then answers "Eine
+        Bestellung oder Vormerkung ist leider nicht möglich")."""
         session = requests.Session()
-        login_page = _get(session, LOGIN_PAGE_URL, delay=False)
+        login_page = _get(session, start_url or LOGIN_PAGE_URL, delay=False)
         cs_id = extract_csid(login_page.text)
         payload = {
             "methodToCall": "submit",
@@ -202,6 +227,23 @@ class LibraryClient:
         if "methodToCall=addToMemorizeList" not in memorize_url or "Vormerkung" in memorize_url:
             raise LibraryClientError("Refusing to call a non-Merkliste catalog action.")
         _get(self.session, memorize_url)
+
+    def open_order_page(self, order_url: str) -> tuple[str, str]:
+        """Follow a free order link ("doBestellung"). Only shows the confirmation
+        page; never used for a reservation ("doVormerkung", 1 Euro)."""
+        if not is_order_url(order_url):
+            raise LibraryClientError("Refusing to open anything but a free branch order.")
+        return self.get_page(order_url)
+
+    def submit_order(self, form: OrderForm) -> str:
+        """Send the confirmation form of a free order. Refuses any form whose target
+        or fields mention a reservation or a fee."""
+        values = " ".join([form.action, *form.fields.keys(), *form.fields.values()])
+        if contains_forbidden_word(values):
+            raise LibraryClientError("Refusing to submit a form that is not a free order.")
+        if form.method == "post":
+            return _post(self.session, form.action, data=form.fields).text
+        return _get(self.session, form.action, params=form.fields).text
 
     def _relogin(self) -> None:
         fresh = LibraryClient.login()

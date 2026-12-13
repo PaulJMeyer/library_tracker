@@ -103,6 +103,15 @@ def get_reado_list_url(list_type: ReadoListType) -> str:
     return require_env(READO_LIST_ENV_VARS[list_type])
 
 
+# Pickup library for free branch orders from Telegram (/bestellen).
+PICKUP_BRANCH_ENV_VAR = "LIBRARY_PICKUP_BRANCH"
+DEFAULT_PICKUP_BRANCH = "Zentralbibliothek"
+
+
+def pickup_branch() -> str:
+    return os.getenv(PICKUP_BRANCH_ENV_VAR, "").strip() or DEFAULT_PICKUP_BRANCH
+
+
 TELEGRAM_TOKEN_ENV_VAR = "TELEGRAM_BOT_TOKEN"
 TELEGRAM_CHAT_ID_ENV_VAR = "TELEGRAM_CHAT_ID"
 

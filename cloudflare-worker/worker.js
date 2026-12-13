@@ -6,8 +6,11 @@
  * 2. Telegram webhook: accepts bot commands from the configured chat only and
  *    starts a workflow in the private runner that answers in Telegram.
  *
+ * 3. Telegram buttons (callback queries): free branch orders with a confirmation
+ *    step (see CALLBACK_ACTIONS); the same pattern is meant for renewals later.
+ *
  * The Worker never sees personal data: it only forwards a command name and a
- * number to GitHub. Configuration (see README.md):
+ * number (a count or a copy number) to GitHub. Configuration (see README.md):
  *   secrets: GITHUB_TOKEN, TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET
  *   variables: GITHUB_REPO, TELEGRAM_CHAT_ID
  *   optional: GITHUB_BRANCH (main), DAILY_WORKFLOW (daily.yml),
@@ -15,12 +18,15 @@
  */
 
 export const DEFAULT_TOP = 10;
+// A confirm button ("ok:...") is only accepted this long after the runner sent it.
+export const CONFIRM_MAX_AGE_MINUTES = 30;
 export const MAX_TOP = 50;
 
 export const BOT_COMMANDS = [
   { command: "status", description: "Datenbank-Statistik und letzter Lauf" },
   { command: "top", description: "Meist ausgeliehene Titel, z. B. /top 10" },
   { command: "fehlend", description: "Wunschlisten-Bücher, die nicht auf der Merkliste sind" },
+  { command: "bestellen", description: "Bestellbare Bücher kostenlos bestellen (mit Bestätigung)" },
   { command: "lauf", description: "Täglichen Lauf jetzt starten" },
   { command: "hilfe", description: "Alle Befehle" },
 ];
@@ -31,6 +37,7 @@ export const HELP_TEXT = [
   "/status – Datenbank-Statistik und letzter Lauf",
   `/top [Anzahl] – meist ausgeliehene Titel (Standard ${DEFAULT_TOP}, höchstens ${MAX_TOP})`,
   "/fehlend – Wunschlisten-Bücher, die nicht auf der Merkliste sind, mit Grund",
+  "/bestellen – Bücher aus einer Zweigstelle kostenlos in die Zentralbibliothek bestellen (Button, dann Bestätigung; nie eine Vormerkung)",
   "/lauf – täglichen Lauf jetzt starten",
   "/hilfe – diese Übersicht",
   "",
@@ -46,6 +53,7 @@ export function parseCommand(text) {
   if (name === "status") return { name: "status" };
   if (name === "fehlend" || name === "fehlt") return { name: "fehlend" };
   if (name === "lauf" || name === "sync") return { name: "lauf" };
+  if (name === "bestellen" || name === "bestellung") return { name: "bestellen" };
   if (name === "top") {
     const parsed = Number.parseInt(argument, 10);
     const count = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), MAX_TOP) : DEFAULT_TOP;
@@ -71,6 +79,20 @@ export function safeEqual(a, b) {
   let diff = 0;
   for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
+}
+
+/** Call a Telegram Bot API method; returns the parsed answer (or { ok: false }). */
+export async function telegramApi(env, method, body, fetchFn = fetch) {
+  const response = await fetchFn(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  try {
+    return await response.json();
+  } catch {
+    return { ok: response.ok };
+  }
 }
 
 export async function sendTelegram(env, text, fetchFn = fetch) {
@@ -125,6 +147,9 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
 
   let workflow = env.COMMAND_WORKFLOW || "command.yml";
   let inputs = { command: command.name };
+  if (command.name === "bestellen") {
+    inputs = { command: "bestellbar" };
+  }
   let ack = `⏳ /${command.name} läuft, die Antwort kommt in 1–2 Minuten.`;
   if (command.name === "top") {
     inputs = { command: "top", count: String(command.count) };
@@ -140,6 +165,78 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
   return error ? "error" : command.name;
 }
 
+/**
+ * Buttons sent by the runner. Callback data is "<action>:<id>[:<minute>]":
+ *   ob:<copy number>            check a free branch order (nothing is ordered yet)
+ *   ok:<copy number>:<minute>   confirm that order (only within CONFIRM_MAX_AGE_MINUTES;
+ *                               minute = Unix minutes in base 36, set by the runner)
+ *   x                           cancel: remove the buttons
+ * A later renew button can add an entry here with its own command.
+ */
+export const CALLBACK_ACTIONS = {
+  ob: { command: "bestellen-pruefen", ack: "Prüfe die Bestellung … (1–2 Minuten)" },
+  ok: { command: "bestellen", ack: "Bestellung wird gesendet … (1–2 Minuten)", confirm: true },
+};
+
+/** Parse callback data; null when it does not match the format. */
+export function parseCallback(data) {
+  if (data === "x") return { action: "x" };
+  const match = /^([a-z]{1,8}):(\d{4,20})(?::([0-9a-z]{1,10}))?$/.exec(data || "");
+  if (!match || !Object.hasOwn(CALLBACK_ACTIONS, match[1])) return null;
+  const minute = match[3] === undefined ? null : Number.parseInt(match[3], 36);
+  return { action: match[1], id: match[2], minute };
+}
+
+/** Handle a button tap. Only taps from the configured chat count. */
+export async function handleCallback(query, env, fetchFn = fetch, now = Date.now()) {
+  const message = query && query.message;
+  if (!message || !message.chat || String(message.chat.id) !== String(env.TELEGRAM_CHAT_ID)) {
+    return "ignored";
+  }
+  const answer = (text) => telegramApi(env, "answerCallbackQuery", { callback_query_id: query.id, text }, fetchFn);
+  const removeButtons = () =>
+    telegramApi(
+      env,
+      "editMessageReplyMarkup",
+      { chat_id: message.chat.id, message_id: message.message_id, reply_markup: { inline_keyboard: [] } },
+      fetchFn,
+    );
+
+  const parsed = parseCallback(query.data);
+  if (!parsed) {
+    await answer("Unbekannter Button.");
+    return "unknown";
+  }
+  if (parsed.action === "x") {
+    await removeButtons();
+    await answer("Abgebrochen, nichts bestellt.");
+    return "cancelled";
+  }
+  const action = CALLBACK_ACTIONS[parsed.action];
+  if (action.confirm) {
+    // Remove the confirm button first, so a second tap cannot order twice.
+    await removeButtons();
+    const ageMinutes = parsed.minute === null ? Infinity : Math.floor(now / 60000) - parsed.minute;
+    if (!(ageMinutes >= 0 && ageMinutes <= CONFIRM_MAX_AGE_MINUTES)) {
+      await answer("Der Button ist abgelaufen. Nichts bestellt, bitte /bestellen neu starten.");
+      return "expired";
+    }
+  }
+  const error = await dispatchWorkflow(
+    env,
+    env.COMMAND_WORKFLOW || "command.yml",
+    { command: action.command, target: parsed.id },
+    fetchFn,
+  );
+  if (error) {
+    await answer("Konnte nicht starten.");
+    await sendTelegram(env, `⚠️ Konnte ${action.command} nicht starten: ${error}.`, fetchFn);
+    return "error";
+  }
+  await answer(action.ack);
+  return action.command;
+}
+
 /** Register the webhook (with secret token) and the command menu at Telegram. */
 export async function setup(env, origin, fetchFn = fetch) {
   const api = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}`;
@@ -152,7 +249,7 @@ export async function setup(env, origin, fetchFn = fetch) {
   const webhook = await post("setWebhook", {
     url: `${origin}/telegram`,
     secret_token: env.TELEGRAM_WEBHOOK_SECRET,
-    allowed_updates: ["message"],
+    allowed_updates: ["message", "callback_query"],
     drop_pending_updates: true,
   });
   const commands = await post("setMyCommands", { commands: BOT_COMMANDS });
@@ -192,7 +289,8 @@ export default {
         return new Response("ok");
       }
       try {
-        await handleUpdate(update, env);
+        if (update && update.callback_query) await handleCallback(update.callback_query, env);
+        else await handleUpdate(update, env);
       } catch (error) {
         console.log(`Update failed: ${error && error.name}`);
       }

@@ -20,11 +20,12 @@ from library_tracker.clients.googlebooks import GoogleBooksError
 from library_tracker.clients.library import LibraryClient, LibraryClientError
 from library_tracker.clients.openlibrary import OpenLibraryError
 from library_tracker.clients.reado import ReadoError
-from library_tracker.clients.telegram import TelegramClient, TelegramError
+from library_tracker.clients.telegram import Buttons, TelegramClient, TelegramError
 from library_tracker.config import (
     LOCAL_TIMEZONE,
     ConfigurationError,
     get_telegram_settings,
+    pickup_branch,
     second_wishlist_heading,
     second_wishlist_owner,
     weekly_report_weekday,
@@ -32,6 +33,12 @@ from library_tracker.config import (
 from library_tracker.database import DatabaseVersionError, open_database
 from library_tracker.logging_config import configure_logging, get_logger, log_run
 from library_tracker.models import Loan, ReadoListType
+from library_tracker.order_messages import (
+    format_order_list,
+    format_order_preview,
+    format_order_refused,
+    format_order_result,
+)
 from library_tracker.output import (
     format_database_status,
     format_history_line,
@@ -49,6 +56,13 @@ from library_tracker.repositories.telegram_overviews import (
     save_fingerprint,
 )
 from library_tracker.repositories.weekly_reports import get_last_report, save_report_week
+from library_tracker.services.branch_orders import (
+    OrderRefused,
+    get_orderable_books,
+    login_for_orders,
+    place_order,
+    prepare_order,
+)
 from library_tracker.services.library_matching import (
     add_matches_to_merkliste,
     build_match_report,
@@ -198,6 +212,30 @@ def build_parser() -> argparse.ArgumentParser:
         "merkliste-cleanup",
         help="Remove books on finished READO lists (TBR, reading, completed, abandoned) from the Merkliste.",
     )
+    order_list = commands.add_parser(
+        "order-list",
+        help="List books that can be ordered for free from another branch (bot command /bestellen).",
+    )
+    order_list.add_argument(
+        "--telegram", action="store_true", help="Send the list with one button per book."
+    )
+    order_preview = commands.add_parser(
+        "order-preview",
+        help="Check a free branch order for one copy and show the confirmation; sends nothing.",
+    )
+    order_preview.add_argument("media_number", help="Copy number of a Bestellbar book.")
+    order_preview.add_argument(
+        "--telegram", action="store_true", help="Send the check with a confirm button."
+    )
+    order = commands.add_parser(
+        "order",
+        help="Place a FREE branch order for one copy (never a paid reservation). Needs --confirm.",
+    )
+    order.add_argument("media_number", help="Copy number of a Bestellbar book.")
+    order.add_argument(
+        "--confirm", action="store_true", help="Required: really send the free order."
+    )
+    order.add_argument("--telegram", action="store_true", help="Report the result via Telegram.")
     weekly = commands.add_parser(
         "weekly-report",
         help="Show the weekly summary of the last 7 days from the database.",
@@ -337,6 +375,51 @@ def _run_missing_books(*, telegram: bool = False) -> int:
         format_missing_books(rows, wishlist_books=wishlist_books, second_owner=owner, markup=False)
     )
     return 0
+
+
+def _run_order_list(*, telegram: bool) -> int:
+    pickup = pickup_branch()
+    with open_database() as connection:
+        books = get_orderable_books(connection)
+    if telegram:
+        text, buttons = format_order_list(books, pickup)
+        _telegram_client().send_message(text, buttons=buttons)
+        print(f"Telegram reply sent ({len(books)} books).")
+        return 0
+    for book in books:
+        print(f"{book.media_number}  {book.title}")
+    print(f"{len(books)} books can be ordered for free to {pickup}.")
+    return 0
+
+
+def _run_order(media_number: str, *, confirm: bool, telegram: bool) -> int:
+    """order-preview (confirm=False) and order --confirm (confirm=True)."""
+    pickup = pickup_branch()
+    client = _telegram_client() if telegram else None
+
+    def reply(text: str, buttons: Buttons | None = None) -> None:
+        if client is not None:
+            client.send_message(text, buttons=buttons)
+
+    try:
+        library = login_for_orders(pickup)
+        if not confirm:
+            preview = prepare_order(library, media_number, pickup)
+            text, buttons = format_order_preview(preview, pickup)
+            reply(text, buttons)
+            print(
+                f"Order checked, nothing sent: {preview.title} -> {preview.form.pickup or pickup}"
+            )
+            return 0
+        placed = place_order(library, media_number, pickup)
+    except (OrderRefused, LibraryClientError) as exc:
+        reply(format_order_refused(str(exc)))
+        print(f"Not ordered: {exc}")
+        # Already explained in Telegram; a failed workflow would only add a second warning.
+        return 0 if client is not None else 1
+    reply(format_order_result(placed))
+    print(f"{'Ordered' if placed.ok else 'Order unclear'}: {placed.title} ({placed.message})")
+    return 0 if placed.ok or client is not None else 1
 
 
 def _run_match_books() -> int:
@@ -678,6 +761,15 @@ def _dispatch(args: argparse.Namespace) -> int:
         return _run_merkliste_add()
     if args.command == "merkliste-cleanup":
         return _run_merkliste_cleanup()
+    if args.command == "order-list":
+        return _run_order_list(telegram=bool(args.telegram))
+    if args.command == "order-preview":
+        return _run_order(str(args.media_number), confirm=False, telegram=bool(args.telegram))
+    if args.command == "order":
+        if not args.confirm:
+            print("A free branch order needs --confirm (use order-preview to only check it).")
+            return 2
+        return _run_order(str(args.media_number), confirm=True, telegram=bool(args.telegram))
     if args.command == "weekly-report":
         return _run_weekly_report(telegram=bool(args.telegram))
     if args.command == "sync":

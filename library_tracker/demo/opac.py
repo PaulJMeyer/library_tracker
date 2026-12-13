@@ -49,7 +49,7 @@ class DemoLibraryClient(LibraryClient):
         self.actions: list[str] = []
 
     @classmethod
-    def login(cls) -> LibraryClient:
+    def login(cls, *, start_url: str | None = None) -> LibraryClient:
         raise LibraryClientError("The demo catalog has no login; pass the demo client instead.")
 
     # -- Merkliste -------------------------------------------------------------------------

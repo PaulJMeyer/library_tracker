@@ -15,6 +15,7 @@ library_tracker/
 │   ├── database.py
 │   ├── isbn.py
 │   ├── models.py
+│   ├── order_messages.py
 │   ├── output.py
 │   ├── logging_config.py
 │   ├── progress.py
@@ -30,6 +31,7 @@ library_tracker/
 │   │   └── telegram.py
 │   ├── parsers/
 │   │   ├── __init__.py
+│   │   ├── branch_order.py
 │   │   └── library.py
 │   ├── demo/
 │   │   ├── __init__.py
@@ -49,6 +51,7 @@ library_tracker/
 │   │   └── weekly_reports.py
 │   └── services/
 │       ├── __init__.py
+│       ├── branch_orders.py
 │       ├── library_scrape.py
 │       ├── reado_lists.py
 │       ├── reado_sync.py
@@ -174,9 +177,13 @@ Formatting only: the Telegram HTML messages of the daily run.
 
 Formatting only: Telegram answers to the bot commands `/status` (`format_status_reply()`, same counts as `status`) , `/top N` (`format_top_reply()`, compact list of the most loaned titles) and `/fehlend` (`format_missing_books()`, wishlist books not on the Merkliste grouped by reason; also the plain console output of `missing-books`). Used by `status --telegram`, `loan-stats --telegram` and `missing-books --telegram`.
 
+### `order_messages.py`
+
+Formatting only: Telegram messages and inline buttons of a free branch order (`/bestellen`): `format_order_list()` (one `ob:<copy number>` button per Bestellbar book), `format_order_preview()` (what the library shows, "✅ Ja, kostenlos bestellen" with `ok:<copy number>:<minute>` and "✖️ Abbrechen" `x`), `format_order_result()` and `format_order_refused()`.
+
 ### `cloudflare-worker/`
 
-A single-file Cloudflare Worker (JavaScript, no dependencies, tested with `node --test` in CI). Its cron triggers start the private runner's `daily.yml` at 03:17 Berlin time via `workflow_dispatch`; its `/telegram` webhook accepts commands from the configured chat only (secret token header) and starts `command.yml` (`/status`, `/top`, `/fehlend`) or `daily.yml` (`/lauf`). It never handles personal data. `/setup` registers the webhook and the command menu.
+A single-file Cloudflare Worker (JavaScript, no dependencies, tested with `node --test` in CI). Its cron triggers start the private runner's `daily.yml` at 03:17 Berlin time via `workflow_dispatch`; its `/telegram` webhook accepts commands from the configured chat only (secret token header) and starts `command.yml` (`/status`, `/top`, `/fehlend`, `/bestellen`) or `daily.yml` (`/lauf`). Button taps (`callback_query`) are mapped by `CALLBACK_ACTIONS` (`ob` = check an order, `ok` = confirm it, only within 30 minutes and after removing the buttons, `x` = cancel) to `command.yml` with the copy number as `target`; renew buttons can be added there later. It never handles personal data. `/setup` registers the webhook (messages and button taps) and the command menu.
 
 ### `progress.py`
 
@@ -240,6 +247,7 @@ Responsibilities:
 - availability-page loading
 - account-page loading
 - ISBN catalog search
+- free branch orders: `login(start_url=pickup_start_url(...))` logs in from the pickup library's profile (opening the usual login page would reset it), `open_order_page()` follows only `doBestellung` links, `submit_order()` refuses any form that mentions a reservation or a fee
 
 The client does not parse domain data itself; it delegates HTML interpretation to `parsers/library.py`.
 
@@ -286,7 +294,7 @@ Deutsche Nationalbibliothek catalog via SRU (MARC21-xml):
 
 Sends the daily overview to a Telegram chat:
 
-- HTML-formatted `sendMessage` calls
+- HTML-formatted `sendMessage` calls, optionally with inline buttons below the last part (`buttons=`, callback data at most 64 bytes)
 - splits long overviews at line breaks to respect Telegram's 4096-character limit
 - error messages never include the bot token
 
@@ -302,6 +310,10 @@ All Bremen-specific HTML parsing lives in one place:
 - title parsing
 - account/loan parsing
 - catalog-hit URL detection (every hit of a list: hits share the search `identifier` and differ by `curPos`)
+
+### `parsers/branch_order.py`
+
+The pages of a free branch order: the state and action link of the "Bestellung (kostenlos)/Vormerkung (1,- Euro)" tab (`parse_availability_action()`; both buttons are labelled "auswählen", only `doBestellung` vs. `doVormerkung` tells them apart), the order confirmation form (`parse_order_form()`: exactly one form, no word about a reservation or a fee, exactly one submit button besides cancel, the pickup library selectable; otherwise `OrderPageError`) and the answer after sending (`parse_order_result()`: success only when the OPAC says so). `describe_form()` logs the structure of an unrecognized page.
 
 Parsing functions are deterministic and do not issue network requests.
 
@@ -424,6 +436,10 @@ Computes the loan quota per Merkliste title from the daily copy statuses (`loan-
 
 Builds the weekly summary (`WeeklyReport`) of the 7 days ending today from the database only: Merkliste changes, books that became free or loaned (state today compared with the last day before the week; books new this week or no longer on the Merkliste are left out), ⭐ chances that were free on a day of the week (books free only outside the Zentralbibliothek listed in `orderable_only`, shown as "(bestellbar)"), the three most loaned books (`most_loaned_books`: all editions together, quota over all observed days), current loans (when the daily run passes them) and status counts. `weekly_report_due()` decides whether the daily run sends it: on the report weekday (`WEEKLY_REPORT_WEEKDAY`, default Sunday), the first one on the next run, a missed one on the next run, at most one a day. `telegram_messages.format_weekly_report()` turns it into the Telegram message; `sync --telegram` sends it after the overview and only logs a failure.
 
+### `services/branch_orders.py`
+
+Free branch orders from Telegram in three steps: `get_orderable_books()` (books that were Bestellbar in the last daily run, from the database), `prepare_order()` (log in with the pickup library, find the Merkliste entry by copy number, require `bestellbar` and a `doBestellung` link, open and recognize the order form, send nothing) and `place_order()` (the same checks again, then `submit_order()`). Every refusal is an `OrderRefused` with a German reason for Telegram; a loaned book is refused because only a paid reservation would be possible.
+
 ### `services/sync.py`
 
 Runs the full pipeline step by step (READO lists one by one, metadata, catalog search, Merkliste read/clean up/add, re-read in a fresh library session after changes, assignment of titles to the second wishlist). A failing step is recorded as a warning and the remaining steps still run. A READO list that is now empty but had books before adds one warning. `run_library_steps()` holds the steps that need a logged-in library (catalog search to Merkliste re-read), so the demo mode can run them against its offline catalog. The CLI then formats the Telegram overview and sends it if it changed (or if there are warnings), and logs the run in `sync_runs`.
@@ -480,6 +496,7 @@ The refactored suite is smaller and more focused. It covers:
 - DNB lookups
 - Merkliste add (all editions, e-books, duplicates, other books of a series) and cleanup (finished books, wishlist books kept, wrongly added series books removed)
 - Telegram client and "send only on change"
+- free branch orders (order vs. reservation links, order form recognition, refusals, nothing sent without a free order, buttons)
 - schema creation, versioned migrations (backup, rollback of a failing migration, newer database refused)
 - structured logging (run id, step, JSON and text format, log file)
 - all repository areas
