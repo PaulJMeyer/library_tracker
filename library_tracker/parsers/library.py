@@ -89,10 +89,21 @@ def parse_copies(soup: BeautifulSoup) -> list[Copy]:
 
         status_cell = cols[3]
         raw_status = status_cell.get_text(" ", strip=True)
+        # In a session started with a pickup library (orders), the OPAC shows the
+        # status itself as a link: "bestellbar" (doBestellung) or "entliehen bis …"
+        # (doVormerkung), with a hidden tooltip <span> ("Exemplar … bestellen").
+        link_texts: list[str] = []
         for link in status_cell.find_all("a"):
+            for tooltip in link.find_all("span"):
+                tooltip.decompose()
+            link_texts.append(clean_text(link.get_text(" ", strip=True)))
             link.decompose()
 
         status_text = clean_text(status_cell.get_text(" ", strip=True))
+        if not status_text:
+            status_text = next(
+                (text for text in link_texts if normalize_copy_status(text) != "unbekannt"), ""
+            )
         status_text = re.sub(r"\(gesamte Vormerkungen:.*?\)", "", status_text).strip()
         if not status_text:
             due_date = extract_due_date(raw_status)

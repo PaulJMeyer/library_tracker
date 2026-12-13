@@ -56,6 +56,49 @@ def test_parse_availability_page_recovers_due_date_from_link() -> None:
     assert copy["due_date"] == "20.08.2026"
 
 
+def test_status_shown_as_link_in_a_pickup_library_session() -> None:
+    """Session started with a pickup library (orders): the status is a link with a
+    hidden tooltip. "Unsichtbare Frauen" (2026-12-13) was refused as loaned
+    everywhere because the link text was dropped."""
+
+    def row(number: str, branch: str, method: str, text: str, tooltip: str) -> str:
+        return f"""
+        <div class="row border-bottom py-1">
+          <div class="col-12">{number}</div><div class="col-12">Soz 503 C</div>
+          <div class="col-12">{branch}</div>
+          <div class="col-12"><div><a class="tt"
+            href="/webOPACClient/availability.do?methodToCall={method}&amp;mednr={number}">{text}<span>{tooltip}</span></a></div></div>
+        </div>"""
+
+    html = "<h2>Test</h2>" + "".join(
+        [
+            row(
+                "111",
+                "10-Zentralbibliothek / 2.OG",
+                "doVormerkung",
+                "entliehen bis 08.12.2026 (gesamte Vormerkungen: 0)",
+                "Exemplar 111 vormerken",
+            ),
+            row(
+                "222",
+                "20-Osterholz / Gesellschaft",
+                "doBestellung",
+                "bestellbar",
+                "Exemplar 222 bestellen",
+            ),
+        ]
+    )
+    item = parse_availability_page(html)
+    central, branch = item["copies"]
+    assert (central["status"], central["status_text"], central["due_date"]) == (
+        "entliehen",
+        "entliehen bis 08.12.2026",
+        "08.12.2026",
+    )
+    assert (branch["status"], branch["status_text"]) == ("bestellbar", "bestellbar")
+    assert item["overall_status"] == "bestellbar"
+
+
 def test_parse_loans_and_dates() -> None:
     html = """
     <div class="row border-bottom">
