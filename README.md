@@ -87,6 +87,8 @@ List membership is stored separately from the bibliographic book cache, so movin
 
 A list counts as empty only when the page loaded normally (no redirect, HTTP 2xx) and READO says it has no books ("keine Bücher", "0 Bücher", "Liste ist leer", ...). Then all memberships of that list end, without a warning. A page that shows neither book links nor such a message stays an error: the list is left unchanged and the run reports a warning. If a list that had books is suddenly empty, the run reports this once as a warning.
 
+Since December 2026 READO sometimes answers automated browsers with a Cloudflare bot check ("Just a moment...") instead of the page. The tracker recognizes that page, does not try to get past it, stops reading READO for the rest of the run and sends **one** warning instead of one per profile and list: "READO blockiert gerade den automatischen Zugriff (Cloudflare-Prüfung), verwende Listen vom 14.12.". The rest of the run (catalog, Merkliste, Telegram overview) works with the READO lists stored at that date.
+
 ### Bibliographic resolution
 
 - Open Library resolves READO ISBNs to works

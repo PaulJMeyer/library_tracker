@@ -260,6 +260,7 @@ Playwright integration for public READO lists:
 - extracts ISBN-bearing book links
 - deduplicates entries
 - tells an empty list (page loaded, no redirect, READO says "keine Bücher"/"0 Bücher"/"Liste ist leer") from a list that failed to load (`ReadoError`)
+- recognizes the Cloudflare bot check ("Just a moment...") that READO shows automated browsers since December 2026 (`ReadoBlockedError`, a subclass of `ReadoError`)
 - `parse_profile_lists()` / `read_profile_lists()`: list URLs from a public profile page (section headings "Wishlist", "Stack", "Reading", "Read", "Abandoned"; "Favorites" is ignored)
 
 ### `clients/openlibrary.py`
@@ -332,6 +333,7 @@ Parsing functions are deterministic and do not issue network requests.
 - persist READO books
 - maintain independent active memberships for wishlist, second wishlist, TBR, reading, completed and abandoned
 - return newly discovered books and removed memberships
+- `last_reado_read()`: when a wishlist was last read successfully (for the bot-check warning)
 
 ### `repositories/metadata.py`
 
@@ -401,7 +403,7 @@ Orchestrates the legacy library-wishlist workflow:
 
 ### `services/reado_lists.py`
 
-`plan_reado_lists()` decides which READO lists a run reads and from which URL. With `READO_PROFILE` the URLs come from the public profile, so a list whose ID changed is found again and a list the profile no longer shows is skipped (log note, no warning, memberships unchanged). `READO_SECOND_PROFILE` provides the second wishlist. The `READO_*_URL` variables are the fallback without a profile or when the profile cannot be read (then with a warning). A missing wishlist is a warning.
+`plan_reado_lists()` decides which READO lists a run reads and from which URL. With `READO_PROFILE` the URLs come from the public profile, so a list whose ID changed is found again and a list the profile no longer shows is skipped (log note, no warning, memberships unchanged). `READO_SECOND_PROFILE` provides the second wishlist. The `READO_*_URL` variables are the fallback without a profile or when the profile cannot be read (then with a warning). A missing wishlist is a warning. A Cloudflare bot check on a profile sets `plan.blocked` instead of a warning; the second profile is then not tried.
 
 ### `services/reado_sync.py`
 

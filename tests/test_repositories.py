@@ -16,7 +16,7 @@ from library_tracker.repositories.metadata import (
     save_openlibrary_editions,
     save_openlibrary_resolutions,
 )
-from library_tracker.repositories.reado import sync_reado_list
+from library_tracker.repositories.reado import last_reado_read, sync_reado_list
 
 
 def make_item(status: str = "ausleihbar") -> Item:
@@ -66,6 +66,18 @@ def test_sync_reado_list_keeps_other_lists(connection: sqlite3.Connection) -> No
         "SELECT is_active FROM reado_list_memberships WHERE isbn13=? AND list_type='tbr'",
         (entry["isbn13"],),
     ).fetchone() == (1,)
+
+
+def test_last_reado_read_is_the_last_wishlist_read(connection: sqlite3.Connection) -> None:
+    entry: ReadoListEntry = {"isbn13": "9780000000001", "reado_url": "https://reado.app/x"}
+
+    assert last_reado_read(connection) is None
+    sync_reado_list(connection, [entry], "wishlist", "2026-12-14T02:20:00+00:00")
+    sync_reado_list(connection, [entry], "tbr", "2026-12-15T02:20:00+00:00")
+
+    assert last_reado_read(connection) == datetime.datetime(
+        2026, 12, 14, 2, 20, tzinfo=datetime.UTC
+    )
 
 
 def test_metadata_resolution_queries(connection: sqlite3.Connection) -> None:

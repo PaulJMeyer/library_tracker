@@ -362,6 +362,60 @@ def test_run_sync_warns_once_when_a_list_lost_all_books() -> None:
     ]
 
 
+def test_run_sync_warns_once_when_reado_shows_a_bot_check() -> None:
+    from datetime import datetime
+
+    from library_tracker.clients.reado import ReadoBlockedError
+    from library_tracker.services import sync
+
+    calls: list[tuple[str, ...]] = []
+
+    def blocked(*, headless: bool, list_types: tuple[str, ...], **_: object) -> tuple[dict, dict]:
+        calls.append(list_types)
+        raise ReadoBlockedError("Cloudflare")
+
+    with (
+        patch.object(sync.LibraryClient, "login", side_effect=LibraryClientError("offline")),
+        patch.object(sync, "last_reado_read", return_value=datetime(2026, 12, 14, 2, 20)),
+    ):
+        report = _run_sync_with_lists(blocked)
+
+    assert isinstance(report, sync.SyncReport)
+    # The first blocked list stops the other READO lists; one warning instead of one per list.
+    assert calls == [("wishlist",)]
+    assert report.warnings == [
+        "READO blockiert gerade den automatischen Zugriff (Cloudflare-Prüfung), "
+        "verwende Listen vom 14.12.",
+        "Bibliothek-Login fehlgeschlagen",
+    ]
+
+
+def test_run_sync_skips_lists_when_the_profile_shows_a_bot_check() -> None:
+    from library_tracker.services import sync
+
+    plan = _plan(("wishlist",))
+    plan.blocked = True
+    with (
+        patch.object(sync, "plan_reado_lists", return_value=plan),
+        patch.object(sync, "sync_lists") as reado,
+        patch.object(sync, "last_reado_read", return_value=None),
+        patch.object(sync, "resolve_openlibrary"),
+        patch.object(sync, "resolve_googlebooks"),
+        patch.object(sync, "link_googlebooks_titles"),
+        patch.object(sync, "sync_openlibrary_editions"),
+        patch.object(sync, "lookup_dnb_editions"),
+        patch.object(sync.LibraryClient, "login", side_effect=LibraryClientError("offline")),
+        patch.object(sync, "log"),
+    ):
+        report = sync.run_sync(fresh_login=Mock(), client=None, log=lambda _: None)
+
+    reado.assert_not_called()
+    assert report.warnings == [
+        "READO blockiert gerade den automatischen Zugriff (Cloudflare-Prüfung)",
+        "Bibliothek-Login fehlgeschlagen",
+    ]
+
+
 def test_run_sync_keeps_first_read_when_reread_is_incomplete() -> None:
     from library_tracker.services import sync
 

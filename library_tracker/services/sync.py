@@ -11,13 +11,14 @@ from library_tracker.clients.dnb import DnbError
 from library_tracker.clients.googlebooks import GoogleBooksError
 from library_tracker.clients.library import LibraryClient, LibraryClientError
 from library_tracker.clients.openlibrary import OpenLibraryError
-from library_tracker.clients.reado import ReadoError
+from library_tracker.clients.reado import ReadoBlockedError, ReadoError
 from library_tracker.config import READO_LIST_LABELS, ConfigurationError
 from library_tracker.database import open_database
 from library_tracker.logging_config import get_logger, log_step
 from library_tracker.models import ReadoListType, ScrapeResult
 from library_tracker.progress import log
 from library_tracker.repositories.library_matches import get_wishlist_catalog_titles
+from library_tracker.repositories.reado import last_reado_read
 from library_tracker.services.library_matching import (
     add_matches_to_merkliste,
     match_wishlist_books,
@@ -101,6 +102,27 @@ def _sync_list(list_type: ReadoListType, url: str) -> int | None:
     return len(results[list_type]["removed_isbns"])
 
 
+_BLOCKED = object()
+
+
+def _try_sync_list(list_type: ReadoListType, url: str) -> int | None | object:
+    """Like _sync_list, but a READO bot check returns _BLOCKED instead of a warning,
+    so the remaining lists are skipped and the run reports it once."""
+    try:
+        return _sync_list(list_type, url)
+    except ReadoBlockedError as exc:
+        _logger.warning("READO blockiert: %s", exc)
+        return _BLOCKED
+
+
+def _blocked_warning() -> str:
+    """One warning for a READO bot check, with the date of the lists still in use."""
+    with open_database() as connection:
+        last_read = last_reado_read(connection)
+    since = f", verwende Listen vom {last_read:%d.%m.}" if last_read else ""
+    return f"READO blockiert gerade den automatischen Zugriff (Cloudflare-Prüfung){since}"
+
+
 def _wishlist_titles() -> tuple[list[str], list[str]]:
     """Catalog titles on the own and on the second wishlist."""
     with open_database() as connection:
@@ -127,13 +149,22 @@ def run_sync(
         for warning in plan.warnings:
             _logger.warning(warning)
     report.warnings.extend(plan.warnings)
+    blocked = plan.blocked
     for list_type, url in plan.ordered():
+        if blocked:
+            break
         label = READO_LIST_LABELS[list_type]
-        emptied = report.step(f"READO-Liste {label}", partial(_sync_list, list_type, url))
+        outcome = report.step(f"READO-Liste {label}", partial(_try_sync_list, list_type, url))
+        if outcome is _BLOCKED:
+            blocked = True
+            continue
+        emptied = outcome
         if emptied:
             # A list that really is empty is fine, but one that just lost all its
             # books is worth a look (once: the next run starts from the empty list).
             report.warnings.append(f"READO-Liste {label} ist jetzt leer (vorher {emptied} Bücher)")
+    if blocked:
+        report.warnings.append(_blocked_warning())
     report.step("Open Library", resolve_openlibrary)
     report.step("Google Books", resolve_googlebooks)
     report.step("Titelsuche Open Library", link_googlebooks_titles)

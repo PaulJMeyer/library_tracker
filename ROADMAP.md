@@ -13,6 +13,10 @@ Features that change the Telegram message are done one after another, not in par
 
 ## Open
 
+### P1 — READO access
+
+- [ ] get the READO lists again although READO now shows automated browsers a Cloudflare bot check (December 2026): ask READO for an export or API; check whether the run from an own server at home gets through. The bot check is not bypassed.
+
 ### P2 — Loans and orders from Telegram (only with explicit confirmation)
 
 - [ ] renew loans with a button and a confirmation step (can reuse the button pattern of `/bestellen`: `CALLBACK_ACTIONS` in the Worker)
@@ -108,6 +112,7 @@ automatically (e.g. a careful title/author search with "Bitte prüfen").
 
 - [x] public READO lists: wishlist, TBR, reading, completed, abandoned
 - [x] list links read from the public READO profile on every run (`READO_PROFILE`, `READO_SECOND_PROFILE`): changed list IDs are found again, deleted lists are skipped instead of failing the run (December 2026, after the "Abgebrochen" list disappeared)
+- [x] READO's Cloudflare bot check is recognized: the remaining READO lists are skipped and the Telegram message has one clear warning with the date of the stored lists instead of seven "fehlgeschlagen" lines; the rest of the run uses the stored lists (December 2026)
 - [x] list membership stored separately from cached book metadata
 - [x] Open Library works and editions, Google Books fallback, title/author linking
 - [x] Deutsche Nationalbibliothek (SRU) for German editions and translations

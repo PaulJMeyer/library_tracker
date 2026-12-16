@@ -6,7 +6,7 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from library_tracker.clients.reado import ReadoError, read_profile_lists
+from library_tracker.clients.reado import ReadoBlockedError, ReadoError, read_profile_lists
 from library_tracker.config import (
     READO_LIST_ENV_VARS,
     READO_LIST_LABELS,
@@ -35,6 +35,8 @@ class ReadoListPlan:
     notes: list[str] = field(default_factory=list)
     # Problems worth a Telegram warning (profile not readable, no wishlist).
     warnings: list[str] = field(default_factory=list)
+    # READO answered with a bot check: no list can be read in this run either.
+    blocked: bool = False
 
     def ordered(self) -> list[tuple[ReadoListType, str]]:
         return [(t, self.urls[t]) for t in READO_LIST_TYPES if t in self.urls]
@@ -44,10 +46,15 @@ def _read_profile(
     plan: ReadoListPlan, env_var: str, read_profile: ProfileReader, label: str
 ) -> dict[ReadoListType, str] | None:
     value = os.getenv(env_var, "").strip()
-    if not value:
+    if not value or plan.blocked:
         return None
     try:
         return read_profile(reado_profile_url(value))
+    except ReadoBlockedError as exc:
+        # One combined warning comes from the sync, not one per profile and list.
+        plan.notes.append(f"{label}: {exc}")
+        plan.blocked = True
+        return None
     except ReadoError as exc:
         plan.notes.append(f"{label}: {exc}")
         plan.warnings.append(f"{label} nicht lesbar, verwende gespeicherte Listen-Links")
@@ -84,7 +91,7 @@ def plan_reado_lists(read_profile: ProfileReader = read_profile_lists) -> ReadoL
         else:
             plan.warnings.append("Zweites READO-Profil zeigt keine Wishlist")
 
-    if "wishlist" not in plan.urls:
+    if "wishlist" not in plan.urls and not plan.blocked:
         plan.warnings.append(
             "Keine READO-Wunschliste gefunden (READO_PROFILE oder READO_WISHLIST_URL)"
         )

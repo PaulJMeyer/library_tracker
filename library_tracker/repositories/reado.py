@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime
 
 from library_tracker.models import ReadoListEntry, ReadoListSyncResult, ReadoListType
 
@@ -57,3 +58,16 @@ def sync_reado_list(
         "new_entries": new_entries,
         "removed_isbns": sorted(active_isbns - current_isbns),
     }
+
+
+def last_reado_read(connection: sqlite3.Connection) -> datetime | None:
+    """When a READO wishlist was last read successfully (None before the first read)."""
+    row = connection.execute(
+        "SELECT MAX(last_seen_at) FROM reado_list_memberships WHERE list_type = 'wishlist'"
+    ).fetchone()
+    if not row or not row[0]:
+        return None
+    try:
+        return datetime.fromisoformat(row[0])
+    except ValueError:
+        return None
