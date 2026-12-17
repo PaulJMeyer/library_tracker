@@ -8,12 +8,12 @@ Telegram bot that only sends cannot be asked anything. This small Worker
 Cloudflare cron (03:17 Berlin) ──► workflow_dispatch daily.yml ──► sync --telegram
 Telegram /status, /top 10 ──► Worker ──► workflow_dispatch command.yml ──► answer in Telegram
 Telegram /lauf ──────────────► Worker ──► workflow_dispatch daily.yml
-Telegram button (/bestellen) ─► Worker ──► workflow_dispatch command.yml ──► check / order, answer in Telegram
+Telegram button (/bestellen, /alt) ─► Worker ──► workflow_dispatch command.yml ──► check / order / remove, answer in Telegram
 ```
 
 The Worker never sees personal data. It accepts messages only from the configured
 chat, checks Telegram's secret token header, and forwards a command name and a
-number (a count or a copy number) to the **private** runner repository. The workflow there reads the newest
+number (a count, a copy number or a list fingerprint) to the **private** runner repository. The workflow there reads the newest
 database artifact and answers in Telegram after about 1–2 minutes.
 
 | Command | What happens |
@@ -22,6 +22,7 @@ database artifact and answers in Telegram after about 1–2 minutes.
 | `/top [N]` | `library-tracker loan-stats --telegram --top N`: the N most loaned Merkliste titles (default 10, at most 50) |
 | `/fehlend` | `library-tracker missing-books --telegram`: wishlist books that are not on the Merkliste, grouped by reason (not found, only e-book, single volume, still searching) |
 | `/bestellen` | `library-tracker order-list --telegram`: the Bestellbar books of the last daily run, one button each (see below) |
+| `/alt` | `library-tracker unlisted-entries --telegram`: Merkliste entries that belong to no book on a READO wishlist (e.g. from before library-tracker), with a button that removes all of them (see below) |
 | `/lauf` | starts the daily run now (waits if one is already running) |
 | `/hilfe` | list of commands (also for `/start` and any other text) |
 
@@ -47,6 +48,14 @@ mentions a reservation or a fee.
 If anything looks different from a free order (the book is loaned everywhere, the
 library offers only a reservation), nothing is ordered and Telegram says why. The
 library's answer to an order goes to the runner's Actions log.
+## Removing Merkliste entries without a wishlist book (`/alt`)
+
+`/alt` lists the entries of the last daily run that belong to no wishlist book, with
+"🗑 Alle N entfernen" (`ar:<fingerprint>:<minute>`) and "✖️ Abbrechen" (`x`). The Worker
+removes the buttons on a tap and ignores buttons older than 30 minutes; the runner reads
+the Merkliste again and removes the entries only if they are still exactly the listed
+ones (same fingerprint), otherwise it sends the current list with a new button.
+
 `CALLBACK_ACTIONS` in `worker.js` is the place for further buttons (e.g. renewals).
 
 ## Setup
@@ -104,7 +113,7 @@ Open `https://<worker>.<account>.workers.dev/setup?secret=<TELEGRAM_WEBHOOK_SECR
 It registers the webhook (with the secret token, for messages and button taps) and the
 command menu, and should answer "✅ Webhook und Befehlsmenü eingerichtet". Then send
 `/status` to the bot. Open it again after a Worker update that adds commands or buttons
-(e.g. `/bestellen`), so Telegram also delivers button taps and shows the new menu.
+(e.g. `/bestellen`, `/alt`), so Telegram also delivers button taps and shows the new menu.
 
 ## Development
 

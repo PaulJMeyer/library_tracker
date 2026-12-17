@@ -1,11 +1,12 @@
 # Template for the PRIVATE runner repository.
 # Copy this file to `.github/workflows/command.yml` in the private repo.
 # The Cloudflare Worker (cloudflare-worker/ in the public repo) starts it for
-# Telegram commands such as /status, /top 10 or /fehlend and for the buttons of
-# /bestellen. It only reads the newest database artifact and answers in Telegram;
-# it never uploads the database. The order commands log in to the library: only a
-# FREE branch order is ever sent, and only after the confirm button (never a paid
-# reservation / Vormerkung).
+# Telegram commands such as /status, /top 10, /fehlend or /alt and for the buttons
+# of /bestellen and /alt. It only reads the newest database artifact and answers in
+# Telegram; it never uploads the database. The order commands log in to the library:
+# only a FREE branch order is ever sent, and only after the confirm button (never a
+# paid reservation / Vormerkung). alt-entfernen logs in too and removes Merkliste
+# entries only after the button and a fresh check of the Merkliste.
 
 name: Telegram command
 
@@ -15,14 +16,14 @@ on:
       command:
         description: "Bot command"
         type: choice
-        options: [status, top, fehlend, bestellbar, bestellen-pruefen, bestellen]
+        options: [status, top, fehlend, bestellbar, bestellen-pruefen, bestellen, alt, alt-entfernen]
         required: true
       count:
         description: "Number of titles for /top"
         type: string
         default: "10"
       target:
-        description: "Copy number for bestellen-pruefen / bestellen (set by the Telegram button)"
+        description: "Copy number for bestellen-pruefen / bestellen, list fingerprint for alt-entfernen (set by the Telegram button)"
         type: string
         default: ""
 
@@ -33,7 +34,8 @@ permissions:
 jobs:
   answer:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # alt-entfernen reads the whole Merkliste and deletes entry by entry.
+    timeout-minutes: 30
 
     steps:
       - name: Set up Python
@@ -65,7 +67,7 @@ jobs:
           COUNT: ${{ inputs.count }}
           TARGET: ${{ inputs.target }}
           READO_SECOND_WISHLIST_NAME: ""  # same first name as in daily.yml (for /fehlend)
-          # Only used by bestellen-pruefen / bestellen (library login):
+          # Only used by bestellen-pruefen / bestellen / alt-entfernen (library login):
           LIBRARY_USERNAME: ${{ secrets.LIBRARY_USERNAME }}
           LIBRARY_PASSWORD: ${{ secrets.LIBRARY_PASSWORD }}
         run: |
@@ -83,6 +85,10 @@ jobs:
               else
                 library-tracker order-preview "$TARGET" --telegram
               fi ;;
+            alt) library-tracker unlisted-entries --telegram ;;
+            alt-entfernen)
+              case "$TARGET" in ''|*[!0-9]*) echo "Invalid fingerprint"; exit 1 ;; esac
+              library-tracker unlisted-remove "$TARGET" --confirm --telegram ;;
           esac
 
       - name: Report failure in Telegram

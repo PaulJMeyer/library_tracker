@@ -74,10 +74,9 @@ jobs:
           # Optional second READO account: its wishlist gets its own Telegram section.
           READO_SECOND_WISHLIST_URL: ${{ secrets.READO_SECOND_WISHLIST_URL }}
           READO_SECOND_WISHLIST_NAME: ""  # owner's first name for the heading "Von <Name>s Wunschliste:"
-          READO_TBR_URL: ${{ secrets.READO_TBR_URL }}
-          READO_READING_URL: ${{ secrets.READO_READING_URL }}
-          READO_COMPLETED_URL: ${{ secrets.READO_COMPLETED_URL }}
-          READO_ABANDONED_URL: ${{ secrets.READO_ABANDONED_URL }}
+          # Only the wishlists are read by default. The finished lists (TBR, reading,
+          # completed, abandoned) only with READO_FINISHED_LISTS: "1" (plus their
+          # READO_*_URL secrets as fallback without a profile).
           OPENLIBRARY_CONTACT_EMAIL: ${{ secrets.OPENLIBRARY_CONTACT_EMAIL }}
           GOOGLE_BOOKS_API_KEY: ${{ secrets.GOOGLE_BOOKS_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

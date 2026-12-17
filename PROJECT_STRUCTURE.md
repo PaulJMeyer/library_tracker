@@ -20,6 +20,7 @@ library_tracker/
 │   ├── logging_config.py
 │   ├── progress.py
 │   ├── telegram_messages.py
+│   ├── unlisted_messages.py
 │   ├── titles.py
 │   ├── clients/
 │   │   ├── __init__.py
@@ -60,6 +61,7 @@ library_tracker/
 │       ├── merkliste_cleanup.py
 │       ├── loan_statistics.py
 │       ├── weekly_report.py
+│       ├── unlisted_entries.py
 │       └── sync.py
 ├── tests/
 │   ├── __init__.py
@@ -85,6 +87,7 @@ library_tracker/
 │   ├── test_reado.py
 │   ├── test_series_titles.py
 │   ├── test_reado_lists.py
+│   ├── test_unlisted_entries.py
 │   ├── test_repositories.py
 │   ├── test_services.py
 │   ├── test_weekly_report.py
@@ -181,9 +184,13 @@ Formatting only: Telegram answers to the bot commands `/status` (`format_status_
 
 Formatting only: Telegram messages and inline buttons of a free branch order (`/bestellen`): `format_order_list()` (one `ob:<copy number>` button per Bestellbar book), `format_order_preview()` (what the library shows, "✅ Ja, kostenlos bestellen" with `ok:<copy number>:<minute>` and "✖️ Abbrechen" `x`), `format_order_result()` and `format_order_refused()`.
 
+### `unlisted_messages.py`
+
+Formatting only: Telegram messages of `/alt`: `format_unlisted_list()` (Merkliste entries without a wishlist book, "🗑 Alle N entfernen" with `ar:<fingerprint>:<minute>` and "✖️ Abbrechen" `x`; also the current list when the Merkliste changed in between), `format_unlisted_removal()` and `format_unlisted_refused()`.
+
 ### `cloudflare-worker/`
 
-A single-file Cloudflare Worker (JavaScript, no dependencies, tested with `node --test` in CI). Its cron triggers start the private runner's `daily.yml` at 03:17 Berlin time via `workflow_dispatch`; its `/telegram` webhook accepts commands from the configured chat only (secret token header) and starts `command.yml` (`/status`, `/top`, `/fehlend`, `/bestellen`) or `daily.yml` (`/lauf`). Button taps (`callback_query`) are mapped by `CALLBACK_ACTIONS` (`ob` = check an order, `ok` = confirm it, only within 30 minutes and after removing the buttons, `x` = cancel) to `command.yml` with the copy number as `target`; renew buttons can be added there later. It never handles personal data. `/setup` registers the webhook (messages and button taps) and the command menu.
+A single-file Cloudflare Worker (JavaScript, no dependencies, tested with `node --test` in CI). Its cron triggers start the private runner's `daily.yml` at 03:17 Berlin time via `workflow_dispatch`; its `/telegram` webhook accepts commands from the configured chat only (secret token header) and starts `command.yml` (`/status`, `/top`, `/fehlend`, `/bestellen`, `/alt`) or `daily.yml` (`/lauf`). Button taps (`callback_query`) are mapped by `CALLBACK_ACTIONS` (`ob` = check an order, `ok` = confirm it, `ar` = remove the entries `/alt` listed, both only within 30 minutes and after removing the buttons, `x` = cancel) to `command.yml` with the copy number or list fingerprint as `target`; renew buttons can be added there later. It never handles personal data. `/setup` registers the webhook (messages and button taps) and the command menu.
 
 ### `progress.py`
 
@@ -406,7 +413,7 @@ Orchestrates the legacy library-wishlist workflow:
 
 ### `services/reado_lists.py`
 
-`plan_reado_lists()` decides which READO lists a run reads and from which URL. With `READO_PROFILE` the URLs come from the public profile, so a list whose ID changed is found again and a list the profile no longer shows is skipped (log note, no warning, memberships unchanged). `READO_SECOND_PROFILE` provides the second wishlist. The `READO_*_URL` variables are the fallback without a profile or when the profile cannot be read (then with a warning). A missing wishlist is a warning. A Cloudflare bot check on a profile sets `plan.blocked` instead of a warning; the second profile is then not tried.
+`plan_reado_lists()` decides which READO lists a run reads and from which URL. With `READO_PROFILE` the URLs come from the public profile, so a list whose ID changed is found again and a list the profile no longer shows is skipped (log note, no warning, memberships unchanged). `READO_SECOND_PROFILE` provides the second wishlist. The `READO_*_URL` variables are the fallback without a profile or when the profile cannot be read (then with a warning). A missing wishlist is a warning. A Cloudflare bot check on a profile sets `plan.blocked` instead of a warning; the second profile is then not tried. The finished lists (TBR, reading, completed, abandoned) are only planned with `READO_FINISHED_LISTS` (`config.finished_lists_enabled()`); otherwise their profile sections are skipped and set `READO_*_URL` variables are ignored with a log note.
 
 ### `services/reado_sync.py`
 
@@ -444,6 +451,10 @@ Builds the weekly summary (`WeeklyReport`) of the 7 days ending today from the d
 ### `services/branch_orders.py`
 
 Free branch orders from Telegram in three steps: `get_orderable_books()` (books that were Bestellbar in the last daily run, from the database), `prepare_order()` (log in with the pickup library, find the Merkliste entry by copy number, require `bestellbar` and a `doBestellung` link, but do not open it) and `place_order()` (the same checks again, then `place_free_order()`, which orders). Every refusal is an `OrderRefused` with a German reason for Telegram; a loaned book is refused because only a paid reservation would be possible.
+
+### `services/unlisted_entries.py`
+
+Merkliste entries that belong to no book on either wishlist (compared with the stored catalog titles and copy numbers of every edition, like the cleanup's keep rule), for `/alt`: `find_unlisted_in_database()` (from the copies of the last daily run, one per title, no e-books), `fingerprint()` (10 digits from the sorted title keys) and `remove_unlisted()` (live Merkliste read in the same session; removes only when the fingerprint still matches, otherwise returns the current list in `changed`). Both refuse (`UnlistedRefused`) while no wishlist has a book.
 
 ### `services/sync.py`
 

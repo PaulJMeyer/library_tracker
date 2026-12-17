@@ -31,6 +31,7 @@ ENV_VARS = (
     "READO_READING_URL",
     "READO_COMPLETED_URL",
     "READO_ABANDONED_URL",
+    "READO_FINISHED_LISTS",
 )
 
 
@@ -58,6 +59,7 @@ def test_reado_profile_url_accepts_name_or_url() -> None:
 
 
 def test_plan_uses_configured_urls_without_profile(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("READO_FINISHED_LISTS", "1")
     monkeypatch.setenv("READO_WISHLIST_URL", "https://reado.app/de/lists/w")
     monkeypatch.setenv("READO_ABANDONED_URL", "https://reado.app/de/lists/a")
 
@@ -71,6 +73,7 @@ def test_plan_uses_configured_urls_without_profile(monkeypatch) -> None:  # type
 
 
 def test_profile_wins_and_skips_lists_it_no_longer_shows(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("READO_FINISHED_LISTS", "true")
     monkeypatch.setenv("READO_PROFILE", "someone")
     monkeypatch.setenv("READO_WISHLIST_URL", "https://reado.app/de/lists/old-id")
     monkeypatch.setenv("READO_ABANDONED_URL", "https://reado.app/de/lists/deleted")
@@ -105,6 +108,7 @@ def test_unreadable_profile_falls_back_to_configured_urls(monkeypatch) -> None: 
 
 
 def test_second_profile_provides_the_second_wishlist(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("READO_FINISHED_LISTS", "1")
     monkeypatch.setenv("READO_PROFILE", "someone")
     monkeypatch.setenv("READO_SECOND_PROFILE", "partner")
 
@@ -119,6 +123,25 @@ def test_second_profile_provides_the_second_wishlist(monkeypatch) -> None:  # ty
         "second_wishlist",
         "completed",
     ]
+
+
+def test_only_wishlists_are_read_by_default(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("READO_PROFILE", "someone")
+    monkeypatch.setenv("READO_SECOND_PROFILE", "partner")
+    monkeypatch.setenv("READO_COMPLETED_URL", "https://reado.app/de/lists/c")
+
+    def read_profile(url: str):  # type: ignore[no-untyped-def]
+        sections = ["Wishlist"] if url.endswith("/partner") else ["Wishlist", "Stack", "Read"]
+        return parse_profile_lists(profile_html(sections))
+
+    plan = plan_reado_lists(read_profile=read_profile)
+
+    assert [list_type for list_type, _ in plan.ordered()] == ["wishlist", "second_wishlist"]
+    assert plan.notes == [
+        "READO_COMPLETED_URL ignoriert: abgeschlossene Listen werden nur mit "
+        "READO_FINISHED_LISTS=1 gelesen"
+    ]
+    assert plan.warnings == []
 
 
 def test_missing_wishlist_is_a_warning() -> None:

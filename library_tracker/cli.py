@@ -48,6 +48,7 @@ from library_tracker.output import (
 )
 from library_tracker.repositories.availability import get_copy_history
 from library_tracker.repositories.library_matches import get_wishlist_owners
+from library_tracker.repositories.reado import last_reado_read
 from library_tracker.repositories.status import finish_sync_run, get_database_status, start_sync_run
 from library_tracker.repositories.telegram_overviews import (
     get_last_books,
@@ -86,6 +87,11 @@ from library_tracker.services.metadata import (
 from library_tracker.services.reado_lists import plan_reado_lists
 from library_tracker.services.reado_sync import sync_lists
 from library_tracker.services.sync import run_sync
+from library_tracker.services.unlisted_entries import (
+    UnlistedRefused,
+    find_unlisted_in_database,
+    remove_unlisted,
+)
 from library_tracker.services.weekly_report import (
     build_weekly_report,
     report_week,
@@ -95,6 +101,12 @@ from library_tracker.telegram_messages import (
     format_telegram_message,
     format_weekly_report,
     overview_book_keys,
+)
+from library_tracker.unlisted_messages import (
+    CHANGED_INTRO,
+    format_unlisted_list,
+    format_unlisted_refused,
+    format_unlisted_removal,
 )
 
 _logger = get_logger("cli")
@@ -210,7 +222,29 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands.add_parser(
         "merkliste-cleanup",
-        help="Remove books on finished READO lists (TBR, reading, completed, abandoned) from the Merkliste.",
+        help="Remove e-books, other books of a series, short alternative editions and books that "
+        "left a wishlist (or are on a finished READO list) from the Merkliste.",
+    )
+    unlisted = commands.add_parser(
+        "unlisted-entries",
+        help="List Merkliste entries that belong to no wishlist book (bot command /alt).",
+    )
+    unlisted.add_argument(
+        "--telegram", action="store_true", help="Send the list with a remove button."
+    )
+    unlisted_remove = commands.add_parser(
+        "unlisted-remove",
+        help="Remove the Merkliste entries without a wishlist book shown by unlisted-entries. "
+        "Needs --confirm.",
+    )
+    unlisted_remove.add_argument(
+        "fingerprint", help="Fingerprint of the shown list (set by the Telegram button)."
+    )
+    unlisted_remove.add_argument(
+        "--confirm", action="store_true", help="Required: really remove the entries."
+    )
+    unlisted_remove.add_argument(
+        "--telegram", action="store_true", help="Report the result via Telegram."
     )
     order_list = commands.add_parser(
         "order-list",
@@ -375,6 +409,57 @@ def _run_missing_books(*, telegram: bool = False) -> int:
         format_missing_books(rows, wishlist_books=wishlist_books, second_owner=owner, markup=False)
     )
     return 0
+
+
+def _run_unlisted_entries(*, telegram: bool) -> int:
+    client = _telegram_client() if telegram else None
+    with open_database() as connection:
+        try:
+            entries = find_unlisted_in_database(connection)
+        except UnlistedRefused as exc:
+            if client is not None:
+                client.send_message(format_unlisted_refused(str(exc)))
+            print(f"Not checked: {exc}")
+            return 0 if client is not None else 1
+        last_read = last_reado_read(connection)
+    if client is not None:
+        text, buttons = format_unlisted_list(entries, last_read)
+        client.send_message(text, buttons=buttons)
+        print(f"Telegram reply sent ({len(entries)} entries).")
+        return 0
+    for entry in entries:
+        print(entry.title)
+    print(f"{len(entries)} Merkliste entries belong to no wishlist book.")
+    return 0
+
+
+def _run_unlisted_remove(fingerprint: str, *, telegram: bool) -> int:
+    client = _telegram_client() if telegram else None
+
+    def reply(text: str, buttons: Buttons | None = None) -> None:
+        if client is not None:
+            client.send_message(text, buttons=buttons)
+
+    try:
+        library = LibraryClient.login()
+        entries = scrape_library(library)["entries"]
+        with open_database() as connection:
+            result = remove_unlisted(connection, library, entries, fingerprint)
+            last_read = last_reado_read(connection)
+    except (UnlistedRefused, LibraryClientError) as exc:
+        reply(format_unlisted_refused(str(exc)))
+        print(f"Nothing removed: {exc}")
+        return 0 if client is not None else 1
+    if result.changed is not None:
+        text, buttons = format_unlisted_list(
+            result.changed, last_read, intro=CHANGED_INTRO, live=True
+        )
+        reply(text, buttons)
+        print("The entries changed since the list was shown; nothing removed.")
+        return 0 if client is not None else 1
+    reply(format_unlisted_removal(result))
+    print(f"Removed: {len(result.removed)}, not removed: {len(result.failed)}")
+    return 0 if not result.failed or client is not None else 1
 
 
 def _run_order_list(*, telegram: bool) -> int:
@@ -759,6 +844,13 @@ def _dispatch(args: argparse.Namespace) -> int:
         return _run_merkliste_add()
     if args.command == "merkliste-cleanup":
         return _run_merkliste_cleanup()
+    if args.command == "unlisted-entries":
+        return _run_unlisted_entries(telegram=bool(args.telegram))
+    if args.command == "unlisted-remove":
+        if not args.confirm:
+            print("Removing Merkliste entries needs --confirm (unlisted-entries only lists them).")
+            return 2
+        return _run_unlisted_remove(str(args.fingerprint), telegram=bool(args.telegram))
     if args.command == "order-list":
         return _run_order_list(telegram=bool(args.telegram))
     if args.command == "order-preview":

@@ -8,23 +8,21 @@ from dataclasses import dataclass, field
 
 from library_tracker.clients.reado import ReadoBlockedError, ReadoError, read_profile_lists
 from library_tracker.config import (
+    FINISHED_LIST_TYPES,
+    READO_FINISHED_LISTS_ENV_VAR,
     READO_LIST_ENV_VARS,
     READO_LIST_LABELS,
     READO_LIST_TYPES,
     READO_PROFILE_ENV_VAR,
     READO_SECOND_PROFILE_ENV_VAR,
+    finished_lists_enabled,
     reado_profile_url,
 )
 from library_tracker.models import ReadoListType
 
-# Lists of the own profile; the second profile only contributes its wishlist.
-OWN_PROFILE_LIST_TYPES: tuple[ReadoListType, ...] = (
-    "wishlist",
-    "tbr",
-    "reading",
-    "completed",
-    "abandoned",
-)
+# Lists of the own profile (the finished ones only with READO_FINISHED_LISTS);
+# the second profile only contributes its wishlist.
+OWN_PROFILE_LIST_TYPES: tuple[ReadoListType, ...] = ("wishlist", *FINISHED_LIST_TYPES)
 ProfileReader = Callable[[str], dict[ReadoListType, str]]
 
 
@@ -67,16 +65,33 @@ def plan_reado_lists(read_profile: ProfileReader = read_profile_lists) -> ReadoL
     With READO_PROFILE the lists come from the public profile: a list whose ID
     changed is found again, and a list the profile no longer shows (deleted) is
     skipped instead of failing. The READO_*_URL variables are the fallback when no
-    profile is configured or the profile could not be read."""
+    profile is configured or the profile could not be read.
+
+    Only the wishlists are read unless READO_FINISHED_LISTS is set: a book that
+    leaves a wishlist leaves the Merkliste anyway, so the finished lists cost READO
+    requests for little gain."""
     plan = ReadoListPlan()
+    with_finished = finished_lists_enabled()
+    ignored: list[str] = []
     for list_type in READO_LIST_TYPES:
         url = os.getenv(READO_LIST_ENV_VARS[list_type], "").strip()
-        if url:
-            plan.urls[list_type] = url
+        if not url:
+            continue
+        if list_type in FINISHED_LIST_TYPES and not with_finished:
+            ignored.append(READO_LIST_ENV_VARS[list_type])
+            continue
+        plan.urls[list_type] = url
+    if ignored:
+        plan.notes.append(
+            f"{', '.join(ignored)} ignoriert: abgeschlossene Listen werden nur mit "
+            f"{READO_FINISHED_LISTS_ENV_VAR}=1 gelesen"
+        )
 
     own = _read_profile(plan, READO_PROFILE_ENV_VAR, read_profile, "READO-Profil")
     if own is not None:
         for list_type in OWN_PROFILE_LIST_TYPES:
+            if list_type in FINISHED_LIST_TYPES and not with_finished:
+                continue
             if list_type in own:
                 plan.urls[list_type] = own[list_type]
             elif list_type != "wishlist" and plan.urls.pop(list_type, None) is not None:

@@ -183,3 +183,23 @@ test("cancel removes the buttons; taps from other chats are ignored", async () =
   assert.equal(await handleCallback(tap(`ok:2108210478:${minute36()}`, 7), env, other.fn, NOW), "ignored");
   assert.equal(other.calls.length, 0);
 });
+
+test("/alt asks the runner for the Merkliste entries without a wishlist book", async () => {
+  const { fn, calls } = fakeFetch();
+  assert.equal(await handleUpdate(update("/alt"), env, fn), "alt");
+  assert.deepEqual(calls[0].body.inputs, { command: "alt" });
+});
+
+test("a fresh remove button removes its buttons and passes the fingerprint", async () => {
+  const { fn, calls } = fakeFetch();
+  assert.equal(await handleCallback(tap(`ar:0123456789:${minute36(2)}`), env, fn, NOW), "alt-entfernen");
+  assert.deepEqual(methods(calls), ["editMessageReplyMarkup", "dispatches", "answerCallbackQuery"]);
+  assert.deepEqual(calls[1].body.inputs, { command: "alt-entfernen", target: "0123456789" });
+});
+
+test("an old remove button removes nothing", async () => {
+  const { fn, calls } = fakeFetch();
+  assert.equal(await handleCallback(tap(`ar:0123456789:${minute36(31)}`), env, fn, NOW), "expired");
+  assert.ok(!methods(calls).includes("dispatches"));
+  assert.match(calls.at(-1).body.text, /Nichts entfernt, bitte \/alt/);
+});

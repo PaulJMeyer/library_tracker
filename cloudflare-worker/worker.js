@@ -7,10 +7,11 @@
  *    starts a workflow in the private runner that answers in Telegram.
  *
  * 3. Telegram buttons (callback queries): free branch orders with a confirmation
- *    step (see CALLBACK_ACTIONS); the same pattern is meant for renewals later.
+ *    step and removing Merkliste entries without a wishlist book (see
+ *    CALLBACK_ACTIONS); the same pattern is meant for renewals later.
  *
  * The Worker never sees personal data: it only forwards a command name and a
- * number (a count or a copy number) to GitHub. Configuration (see README.md):
+ * number (a count, a copy number or a list fingerprint) to GitHub. Configuration (see README.md):
  *   secrets: GITHUB_TOKEN, TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET
  *   variables: GITHUB_REPO, TELEGRAM_CHAT_ID
  *   optional: GITHUB_BRANCH (main), DAILY_WORKFLOW (daily.yml),
@@ -18,7 +19,7 @@
  */
 
 export const DEFAULT_TOP = 10;
-// A confirm button ("ok:...") is only accepted this long after the runner sent it.
+// A confirm button ("ok:...", "ar:...") is only accepted this long after the runner sent it.
 export const CONFIRM_MAX_AGE_MINUTES = 30;
 export const MAX_TOP = 50;
 
@@ -27,6 +28,7 @@ export const BOT_COMMANDS = [
   { command: "top", description: "Meist ausgeliehene Titel, z. B. /top 10" },
   { command: "fehlend", description: "Wunschlisten-Bücher, die nicht auf der Merkliste sind" },
   { command: "bestellen", description: "Bestellbare Bücher kostenlos bestellen (mit Bestätigung)" },
+  { command: "alt", description: "Merkliste-Einträge ohne Wunschliste (mit Entfernen-Button)" },
   { command: "lauf", description: "Täglichen Lauf jetzt starten" },
   { command: "hilfe", description: "Alle Befehle" },
 ];
@@ -38,6 +40,7 @@ export const HELP_TEXT = [
   `/top [Anzahl] – meist ausgeliehene Titel (Standard ${DEFAULT_TOP}, höchstens ${MAX_TOP})`,
   "/fehlend – Wunschlisten-Bücher, die nicht auf der Merkliste sind, mit Grund",
   "/bestellen – Bücher aus einer Zweigstelle kostenlos in die Zentralbibliothek bestellen (Button, dann Bestätigung; nie eine Vormerkung)",
+  "/alt – Merkliste-Einträge, die zu keinem Buch auf einer Wunschliste gehören (Button entfernt alle, mit erneuter Prüfung)",
   "/lauf – täglichen Lauf jetzt starten",
   "/hilfe – diese Übersicht",
   "",
@@ -54,6 +57,7 @@ export function parseCommand(text) {
   if (name === "fehlend" || name === "fehlt") return { name: "fehlend" };
   if (name === "lauf" || name === "sync") return { name: "lauf" };
   if (name === "bestellen" || name === "bestellung") return { name: "bestellen" };
+  if (name === "alt" || name === "alte") return { name: "alt" };
   if (name === "top") {
     const parsed = Number.parseInt(argument, 10);
     const count = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), MAX_TOP) : DEFAULT_TOP;
@@ -170,12 +174,26 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
  *   ob:<copy number>            check a free branch order (nothing is ordered yet)
  *   ok:<copy number>:<minute>   confirm that order (only within CONFIRM_MAX_AGE_MINUTES;
  *                               minute = Unix minutes in base 36, set by the runner)
+ *   ar:<fingerprint>:<minute>   remove the Merkliste entries without a wishlist book
+ *                               that /alt showed (same age limit; the runner checks
+ *                               the fingerprint against the Merkliste again)
  *   x                           cancel: remove the buttons
  * A later renew button can add an entry here with its own command.
  */
 export const CALLBACK_ACTIONS = {
   ob: { command: "bestellen-pruefen", ack: "Prüfe die Bestellung … (1–2 Minuten)" },
-  ok: { command: "bestellen", ack: "Bestellung wird gesendet … (1–2 Minuten)", confirm: true },
+  ok: {
+    command: "bestellen",
+    ack: "Bestellung wird gesendet … (1–2 Minuten)",
+    confirm: true,
+    expired: "Der Button ist abgelaufen. Nichts bestellt, bitte /bestellen neu starten.",
+  },
+  ar: {
+    command: "alt-entfernen",
+    ack: "Einträge werden entfernt … (einige Minuten)",
+    confirm: true,
+    expired: "Der Button ist abgelaufen. Nichts entfernt, bitte /alt neu starten.",
+  },
 };
 
 /** Parse callback data; null when it does not match the format. */
@@ -209,16 +227,16 @@ export async function handleCallback(query, env, fetchFn = fetch, now = Date.now
   }
   if (parsed.action === "x") {
     await removeButtons();
-    await answer("Abgebrochen, nichts bestellt.");
+    await answer("Abgebrochen, nichts geändert.");
     return "cancelled";
   }
   const action = CALLBACK_ACTIONS[parsed.action];
   if (action.confirm) {
-    // Remove the confirm button first, so a second tap cannot order twice.
+    // Remove the confirm button first, so a second tap cannot run it twice.
     await removeButtons();
     const ageMinutes = parsed.minute === null ? Infinity : Math.floor(now / 60000) - parsed.minute;
     if (!(ageMinutes >= 0 && ageMinutes <= CONFIRM_MAX_AGE_MINUTES)) {
-      await answer("Der Button ist abgelaufen. Nichts bestellt, bitte /bestellen neu starten.");
+      await answer(action.expired);
       return "expired";
     }
   }
