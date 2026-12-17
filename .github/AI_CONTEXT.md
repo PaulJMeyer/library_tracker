@@ -23,6 +23,7 @@ READO is the source of truth for reading state. The daily `sync` command caches 
 - `telegram_messages.py` — Telegram overview and weekly summary (formatting only)
 - `bot_replies.py` — Telegram answers to bot commands (`status --telegram`, `loan-stats --telegram`)
 - `order_messages.py` + `services/branch_orders.py` + `parsers/branch_order.py` — free branch orders from Telegram (`/bestellen` → button → check → confirm within 30 min); only `doBestellung`, never `doVormerkung` (paid reservation); opening `doBestellung` already places the order, so only the confirm step may open it
+- `unlisted_messages.py` + `services/unlisted_entries.py` — `/alt`: Merkliste entries that belong to no wishlist book, removed only via the button (`ar:<fingerprint>:<minute>`, 30 min) after a fresh Merkliste read with the same fingerprint
 - `cloudflare-worker/` — JavaScript Worker: punctual daily start via `workflow_dispatch` and Telegram webhook for commands; forwards only command names, never personal data
 - `demo/` — offline demo (`library-tracker demo`): fictional sample data, `DemoLibraryClient` renders OPAC-like HTML; keep `demo/sample_data.py` free of real personal data
 - code style: `ruff check` and `ruff format` (line length 100) run in CI
@@ -39,7 +40,7 @@ Configured list types:
 - completed
 - abandoned
 
-Books on tbr/reading/completed/abandoned (and not on a wishlist) are removed from the library Merkliste with all their editions; entries of books still on a wishlist are kept. E-books (Online-Zweigstelle) are never shown or added. List membership is stored separately from bibliographic cache data. Moving a book between lists must not delete resolved work/edition metadata.
+The wishlists decide what is on the Merkliste. The daily run reads only the wishlists; tbr/reading/completed/abandoned only with `READO_FINISHED_LISTS=1`. Books that leave a wishlist (and, when read, books on tbr/reading/completed/abandoned that are not on a wishlist) are removed from the library Merkliste with all their editions; entries that never came from a wishlist are only removed via `/alt` with a confirmed button; entries of books still on a wishlist are kept. E-books (Online-Zweigstelle) are never shown or added. List membership is stored separately from bibliographic cache data. Moving a book between lists must not delete resolved work/edition metadata.
 
 ## Current metadata workflow
 
@@ -62,11 +63,11 @@ Only active wishlist books get metadata.
 ## Daily pipeline (`services/sync.py`)
 
 ```text
-READO lists from the public profile (READO_PROFILE; fixed READO_*_URL links as fallback), one step per list
+READO wishlists from the public profiles (READO_PROFILE; fixed READO_*_URL links as fallback; finished lists only with READO_FINISHED_LISTS), one step per list
 → metadata for new wishlist books
 → incremental catalog search
 → read Merkliste
-→ remove e-book entries, entries added for another book of the same series (status `other_title`) and finished books, in the same OPAC session as the read (checkbox values change with every login)
+→ remove e-book entries, entries added for another book of the same series (status `other_title`) and books that left a wishlist (or are on a finished list), in the same OPAC session as the read (checkbox values change with every login)
 → add every found edition of a wishlist book (only "in die Merkliste"; same catalog record by copy number only once; editions from a title search that are another book of the series, e.g. "Westwell - hot & cold" for "Westwell - Adam & Valerie", are skipped)
 → fresh-session re-read (only after changes)
 → assign titles to the second wishlist (if configured)

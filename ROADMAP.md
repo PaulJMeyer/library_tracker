@@ -55,7 +55,7 @@ could only send messages. A small Cloudflare Worker (free tier)
 
 - [x] starts the daily workflow on time via `workflow_dispatch` (replaces the GitHub `schedule`; 03:17 Berlin in summer and winter)
 - [x] receives Telegram messages through a webhook (only from the configured chat ID, with a secret token)
-- [x] starts a GitHub workflow for each command, which answers in Telegram (about 1–2 minutes): `/status`, `/top N`, `/fehlend` (wishlist books not on the Merkliste), `/bestellen` (free branch orders with buttons), `/lauf` (daily run now), `/hilfe`
+- [x] starts a GitHub workflow for each command, which answers in Telegram (about 1–2 minutes): `/status`, `/top N`, `/fehlend` (wishlist books not on the Merkliste), `/bestellen` (free branch orders with buttons), `/alt` (Merkliste entries without a wishlist book, remove button), `/lauf` (daily run now), `/hilfe`
 
 Code in [`cloudflare-worker/`](cloudflare-worker/README.md), answers via `command.yml` in the private runner.
 
@@ -127,6 +127,7 @@ automatically (e.g. a careful title/author search with "Bitte prüfen").
 - [x] single volumes of multi-volume alternative editions go to "Bitte prüfen" instead
 - [x] other books of the same series are no longer taken for the wishlist book: a DNB or Open Library title search for "Westwell - Adam & Valerie" also found "Westwell - hot & cold", "heavy & light" and "bright & dark" (same main title and author), which landed on the Merkliste; such editions get the status `other_title` and are not added, and entries library-tracker added that way are removed again (December 2026)
 - [x] remove books from the Merkliste once they are on a finished READO list (books still on a wishlist are kept, books back on a wishlist are added again)
+- [x] only the wishlists decide what is on the Merkliste: the daily run reads only the wishlists (the finished lists TBR, reading, completed, abandoned only with `READO_FINISHED_LISTS=1`, since a book that leaves a wishlist leaves the Merkliste anyway; fewer READO requests). Entries from before library-tracker or added by hand are listed with `/alt` and removed with one button after a fresh check of the Merkliste; a book to keep goes on the READO wishlist (December 2026)
 - [x] books deleted from the own wishlist in READO (without moving to another list) leave the Merkliste too, with all their editions; until now only books on a finished list or leaving the second wishlist were removed, so a book that had been on the wishlist and on "Gelesen" at the same time stayed after it was deleted from the wishlist. A wishlist that suddenly has no book at all removes nothing (rather a failed load) (December 2026)
 - [x] graphic novels, comics, mangas and very short alternative editions (under 80 pages) are not put on the Merkliste (status `other_title`); the exact READO ISBN is always added (December 2026)
 - [x] such graphic novels and short alternative editions that were added before are removed from the Merkliste again (e.g. the 47-page graphic novel of "Farm der Tiere"; page count from the Merkliste read; the exact READO ISBN and entries that are also the READO edition stay) (December 2026)

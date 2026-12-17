@@ -2,7 +2,7 @@
 
 `library-tracker` is a private Python application that connects reading data from **READO** with the online catalog of **Stadtbibliothek Bremen**.
 
-Once a day it reads the READO wishlist, finds German print editions of every wished-for book, searches them in the Bremen catalog, keeps the library *Merkliste* in sync (adds found books, removes books that were read or abandoned) and sends a short Telegram overview of what can be borrowed in the central library or ordered from another branch, plus a reminder for loans due in the next 3 days.
+Once a day it reads the READO wishlist, finds German print editions of every wished-for book, searches them in the Bremen catalog, keeps the library *Merkliste* in sync (adds found books, removes books that left the wishlist) and sends a short Telegram overview of what can be borrowed in the central library or ordered from another branch, plus a reminder for loans due in the next 3 days.
 
 ```mermaid
 flowchart LR
@@ -83,6 +83,8 @@ Public READO lists can be synchronized independently:
 - `completed`
 - `abandoned` (Abgebrochen)
 
+The daily run only reads the wishlists. The finished lists (`tbr`, `reading`, `completed`, `abandoned`) are read only with `READO_FINISHED_LISTS=1`: a book that leaves a wishlist leaves the Merkliste anyway, so they only matter for Merkliste entries that never came from a wishlist, and each list is one more READO request. Merkliste entries that belong to no wishlist book (for example from before library-tracker) are listed by `unlisted-entries` (`/alt`) and can be removed there with one confirmed button.
+
 List membership is stored separately from the bibliographic book cache, so moving a book between READO lists does not discard metadata that has already been resolved.
 
 A list counts as empty only when the page loaded normally (no redirect, HTTP 2xx) and READO says it has no books ("keine Bücher", "0 Bücher", "Liste ist leer", ...). Then all memberships of that list end, without a warning. A page that shows neither book links nor such a message stays an error: the list is left unchanged and the run reports a warning. If a list that had books is suddenly empty, the run reports this once as a warning.
@@ -160,7 +162,11 @@ python -m library_tracker library-search <isbn>
 python -m library_tracker library-match <reado_isbn>
 python -m library_tracker match-books        # search up to 15 new ISBNs per wishlist book
 python -m library_tracker merkliste-add      # add found books to the library Merkliste
-python -m library_tracker merkliste-cleanup  # remove books on finished READO lists from the Merkliste
+python -m library_tracker merkliste-cleanup  # remove books that left a wishlist (and e-books etc.) from the Merkliste
+
+# Merkliste entries that belong to no wishlist book (bot command /alt and its button)
+python -m library_tracker unlisted-entries                        # list them (last daily run)
+python -m library_tracker unlisted-remove <fingerprint> --confirm # remove exactly the listed ones
 
 # Diagnose: why do wishlist books (not) match? (reads stored state only)
 python -m library_tracker match-report
@@ -184,6 +190,8 @@ python -m library_tracker status --telegram   # answer to the bot command /statu
 `missing-books` lists every active book of both wishlists that is not on the Merkliste, with title, author, whose wishlist it is and the READO ISBN, grouped by reason: never found in the catalog (with how many of the known ISBNs were searched and why there are no further editions), found only as an e-book (never counts as found), only a single volume of a multi-volume edition was found ("Bitte prüfen"), the search is still running (ISBNs open) or it was found and is added by the next run. It reads the database only. Use it to check the catalog by hand: if the library has none of the "not found" books, matching works; if it has one, that book shows where matching fails.
 
 With `--telegram`, `status` and `loan-stats` send their result as a compact Telegram message instead of printing it (`loan-stats` then shows 10 titles by default, at most 50). These are the answers to the bot commands `/status` and `/top`; `missing-books --telegram` answers `/fehlend`.
+
+`unlisted-entries` lists the Merkliste entries of the last daily run that belong to no book on either wishlist (compared by catalog title and copy number of every stored edition; e-books are left out because the daily run removes them anyway; nothing is listed while no wishlist has a book). With `--telegram` (bot command `/alt`) the list comes with a button "🗑 Alle N entfernen" (`ar:<fingerprint>:<minute>`, valid 30 minutes) and "✖️ Abbrechen". The button runs `unlisted-remove <fingerprint> --confirm`: it logs in, reads the Merkliste again and removes the entries only if they are still exactly the listed ones (same fingerprint of their titles); otherwise it removes nothing and sends the current list with a new button. A book that should stay goes on a READO wishlist instead; from the next daily run on it is no longer listed.
 
 `order-list`, `order-preview` and `order --confirm` are the three steps of a free branch order from Telegram (`/bestellen`): the list of books that were Bestellbar in the last daily run (one button per book), a check at the library that sends nothing (log in with the pickup library `LIBRARY_PICKUP_BRANCH`, default Zentralbibliothek; open the book's Merkliste entry; the book must be Bestellbar right now and the library must offer the free order `doBestellung`; the link itself is not opened, because opening it already places the order) with a confirm button that is valid for 30 minutes, and the order itself, which repeats every check, opens the free order link and reports the library's answer (nothing on the page after it is submitted). The OPAC labels the free order and the paid reservation (`doVormerkung`, 1 €) with the same "auswählen" button; library-tracker never follows a reservation link and refuses every link that mentions a reservation or a fee. `order` without `--confirm` does nothing.
 
@@ -252,6 +260,8 @@ READO_SECOND_WISHLIST_NAME=...
 # fallback without a profile (or when the profile cannot be read): fixed list links
 READO_WISHLIST_URL=...
 READO_SECOND_WISHLIST_URL=...
+# optional: also read the finished lists (from the profile, else from these links)
+READO_FINISHED_LISTS=1
 READO_TBR_URL=...
 READO_READING_URL=...
 READO_COMPLETED_URL=...
@@ -310,7 +320,7 @@ The public repository only runs CI (`ruff`, `mypy`, `pytest` and the Worker test
 
 Scheduled runs that use personal credentials or produce personal data (library scrape, SQLite database, results overview) run in a separate private repository, so logs and artifacts are never public. See [docs/private-runner](docs/private-runner/README.md) for the workflow template and setup.
 
-A small Cloudflare Worker ([cloudflare-worker](cloudflare-worker/README.md), free tier, no personal data) starts the daily run on time at 03:17 Berlin time via `workflow_dispatch`, because GitHub's own schedule starts late or not at all on free accounts. It also receives Telegram bot commands (`/status`, `/top 10`, `/fehlend`, `/bestellen`, `/lauf`, `/hilfe`) and button taps (free branch orders with a confirmation step) from the configured chat only and starts a workflow in the private runner that answers in Telegram after about 1–2 minutes.
+A small Cloudflare Worker ([cloudflare-worker](cloudflare-worker/README.md), free tier, no personal data) starts the daily run on time at 03:17 Berlin time via `workflow_dispatch`, because GitHub's own schedule starts late or not at all on free accounts. It also receives Telegram bot commands (`/status`, `/top 10`, `/fehlend`, `/bestellen`, `/alt`, `/lauf`, `/hilfe`) and button taps (free branch orders with a confirmation step, removing Merkliste entries without a wishlist book) from the configured chat only and starts a workflow in the private runner that answers in Telegram after about 1–2 minutes.
 
 The scheduled pipeline (`sync --telegram`) runs these steps once a day; every step is cached, so a normal run only does new work:
 
@@ -318,7 +328,7 @@ The scheduled pipeline (`sync --telegram`) runs these steps once a day; every st
 2. resolve metadata and editions for new wishlist books only
 3. search the catalog for up to 15 not yet searched ISBNs per wishlist book (books without a hit first, then up to 150 ISBNs per run for further editions of books that already have one)
 4. read the library Merkliste
-5. remove e-book-only entries, entries added for another book of the same series, and books that moved to a finished READO list or were deleted from a wishlist (books still on a wishlist are kept; a wishlist that is suddenly empty removes nothing)
+5. remove e-book-only entries, entries added for another book of the same series, and books that left a wishlist (or are on a finished READO list, with `READO_FINISHED_LISTS=1`) (books still on a wishlist are kept; a wishlist that is suddenly empty removes nothing)
 6. add newly found wishlist books and newly found editions of wishlist books (no e-books); if anything was added or removed, read the Merkliste again in a fresh library session
 7. send the Telegram overview (loans due in the next 3 days first, then available, orderable, added, removed, warnings; each book listed once even with several editions, shortest first, as title without subtitle plus page count; books that were not in that section of the last sent overview are marked 🆕, books that are usually unavailable are marked ⭐ "seltene Chance"), but only if it differs from the last message (the 🆕 and ⭐ markers alone never count as a change); runs with warnings always send, and so does every run while a loan is due soon; books on the optional second wishlist get their own section, and added, removed and review titles from it name their owner, e.g. "(Name)" or "(du + Name)"); on Sundays a weekly summary follows as a second message
 

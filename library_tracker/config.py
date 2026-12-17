@@ -58,6 +58,16 @@ READO_LIST_ENV_VARS: dict[ReadoListType, str] = {
 READO_PROFILE_ENV_VAR = "READO_PROFILE"
 # Profile of the second account: its wishlist becomes the second wishlist.
 READO_SECOND_PROFILE_ENV_VAR = "READO_SECOND_PROFILE"
+# The finished lists (TBR, reading, completed, abandoned) are only read when this is
+# "1"/"true"/"yes". Off by default: since a book that leaves a wishlist leaves the
+# Merkliste anyway, they only matter for Merkliste entries that never came from a
+# wishlist (see `unlisted-entries` for those), and every list is one more READO request.
+READO_FINISHED_LISTS_ENV_VAR = "READO_FINISHED_LISTS"
+
+
+def finished_lists_enabled() -> bool:
+    """Whether the finished READO lists are read (READO_FINISHED_LISTS)."""
+    return os.getenv(READO_FINISHED_LISTS_ENV_VAR, "").strip().lower() in {"1", "true", "yes"}
 
 
 class ConfigurationError(RuntimeError):
