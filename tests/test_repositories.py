@@ -16,7 +16,16 @@ from library_tracker.repositories.metadata import (
     save_openlibrary_editions,
     save_openlibrary_resolutions,
 )
-from library_tracker.repositories.reado import last_reado_read, sync_reado_list
+from library_tracker.repositories.reado import (
+    block_pause,
+    clear_reado_block,
+    get_reado_block,
+    last_reado_read,
+    next_reado_attempt,
+    reado_attempt_due,
+    record_reado_block,
+    sync_reado_list,
+)
 
 
 def make_item(status: str = "ausleihbar") -> Item:
@@ -78,6 +87,26 @@ def test_last_reado_read_is_the_last_wishlist_read(connection: sqlite3.Connectio
     assert last_reado_read(connection) == datetime.datetime(
         2026, 12, 14, 2, 20, tzinfo=datetime.UTC
     )
+
+
+def test_reado_block_pauses_grow_to_a_week(connection: sqlite3.Connection) -> None:
+    assert [block_pause(n).days for n in range(1, 7)] == [1, 2, 4, 7, 7, 7]
+    start = datetime.datetime(2026, 12, 16, 2, 17, tzinfo=datetime.UTC)
+
+    assert get_reado_block(connection) is None
+    assert reado_attempt_due(None, start)
+    record_reado_block(connection, start)
+    second_try = start + datetime.timedelta(days=1, minutes=-30)
+    block = record_reado_block(connection, second_try)
+
+    assert block["failures"] == 2
+    assert block["blocked_since"] == start
+    assert next_reado_attempt(block) == second_try + datetime.timedelta(days=2)
+    assert not reado_attempt_due(block, second_try + datetime.timedelta(days=1))
+    assert reado_attempt_due(block, second_try + datetime.timedelta(days=2, hours=-1))
+    assert clear_reado_block(connection)
+    assert not clear_reado_block(connection)
+    assert get_reado_block(connection) is None
 
 
 def test_metadata_resolution_queries(connection: sqlite3.Connection) -> None:

@@ -228,6 +228,7 @@ Owns SQLite infrastructure only:
 - versioned migrations: `MIGRATIONS` (append only), `SCHEMA_VERSION`, `get_schema_version()` (`PRAGMA user_version`); `initialize_database()` stamps a new database with the current version, runs only the missing migrations on an existing one (each in a transaction with its version number, after a `<db>.backup-v<N>` copy) and raises `DatabaseVersionError` for a database from a newer version
 - migration 1 bundles the checks from before versioning: the legacy `reado_books.on_wishlist` column to list memberships, the rebuild of `library_matches`/`catalog_editions` when their status CHECK constraint is older than the newest status, and added columns of `telegram_overviews` and `dnb_lookups`
 - migration 2 adds `catalog_editions.memorize_failures`; editions already `failed` start at 1, so they do not warn again
+- migration 3 adds `reado_blocks` (the pause after a READO bot check)
 - consistency rule on every start: each first match is also a catalog edition
 
 The schema is created with one `executescript()` block rather than many repeated setup calls.
@@ -334,6 +335,7 @@ Parsing functions are deterministic and do not issue network requests.
 - maintain independent active memberships for wishlist, second wishlist, TBR, reading, completed and abandoned
 - return newly discovered books and removed memberships
 - `last_reado_read()`: when a wishlist was last read successfully (for the bot-check warning)
+- `get_reado_block()`, `record_reado_block()`, `clear_reado_block()`, `reado_attempt_due()`, `next_reado_attempt()`: the pause after a bot check (1, 2, 4, then every 7 days)
 
 ### `repositories/metadata.py`
 
@@ -358,6 +360,7 @@ Duplicates are removed. Books on either wishlist count as active.
 
 ### `repositories/status.py`
 
+- `reado_blocks`: one row while READO shows its Cloudflare bot check (start of the block, blocked attempts in a row, last attempt)
 - `sync_runs`: start, end and warnings of every `sync` run (written by the CLI; no end means the run did not finish)
 - `get_database_status()`: counts for the `status` command (books per READO list, catalog matches and editions, searched and never-searched ISBNs, last run, last Merkliste read and Telegram message)
 
@@ -444,7 +447,7 @@ Free branch orders from Telegram in three steps: `get_orderable_books()` (books 
 
 ### `services/sync.py`
 
-Runs the full pipeline step by step (READO lists one by one, metadata, catalog search, Merkliste read/clean up/add, re-read in a fresh library session after changes, assignment of titles to the second wishlist). A failing step is recorded as a warning and the remaining steps still run. A READO list that is now empty but had books before adds one warning. `run_library_steps()` holds the steps that need a logged-in library (catalog search to Merkliste re-read), so the demo mode can run them against its offline catalog. The CLI then formats the Telegram overview and sends it if it changed (or if there are warnings), and logs the run in `sync_runs`.
+Runs the full pipeline step by step (READO lists one by one, metadata, catalog search, Merkliste read/clean up/add, re-read in a fresh library session after changes, assignment of titles to the second wishlist). A failing step is recorded as a warning and the remaining steps still run. A READO list that is now empty but had books before adds one warning. A READO bot check stops the remaining READO lists, adds one warning and pauses READO: it is asked again after 1, 2, 4 and then every 7 days (paused days are only logged, the stored lists are used); the first attempt that gets through ends the pause. `run_library_steps()` holds the steps that need a logged-in library (catalog search to Merkliste re-read), so the demo mode can run them against its offline catalog. The CLI then formats the Telegram overview and sends it if it changed (or if there are warnings), and logs the run in `sync_runs`.
 
 ## Demo mode
 

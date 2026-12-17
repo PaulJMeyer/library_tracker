@@ -89,6 +89,8 @@ A list counts as empty only when the page loaded normally (no redirect, HTTP 2xx
 
 Since December 2026 READO sometimes answers automated browsers with a Cloudflare bot check ("Just a moment...") instead of the page. The tracker recognizes that page, does not try to get past it, stops reading READO for the rest of the run and sends **one** warning instead of one per profile and list: "READO blockiert gerade den automatischen Zugriff (Cloudflare-Prüfung), verwende Listen vom 14.12.". The rest of the run (catalog, Merkliste, Telegram overview) works with the READO lists stored at that date.
 
+After such a block the tracker leaves READO alone for a while instead of running into the check every day: it tries again after 1, 2, 4 and then every 7 days (table `reado_blocks`). Only these attempts warn, and the warning names the next one ("…; nächster Versuch am 20.12."); on the days in between the run only logs the pause. The first attempt that gets through ends the pause, and READO is read daily again.
+
 ### Bibliographic resolution
 
 - Open Library resolves READO ISBNs to works

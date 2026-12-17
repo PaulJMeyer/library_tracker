@@ -1,10 +1,23 @@
 import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
 from unittest.mock import Mock, patch
+
+import pytest
 
 from library_tracker.clients.library import LibraryClient, LibraryClientError
 from library_tracker.models import Item, MemorizePage
 from library_tracker.services.library_matching import match_wishlist_book, search_catalog
 from library_tracker.services.library_scrape import scrape_library
+
+
+@pytest.fixture(autouse=True)
+def temporary_database(tmp_path: Path) -> Iterator[None]:
+    """run_sync remembers a READO block in the database; never touch the real one."""
+    from library_tracker.database import use_database
+
+    with use_database(tmp_path / "sync.db"):
+        yield
 
 
 def test_library_scrape_orchestrates_client_and_persistence() -> None:
@@ -383,11 +396,12 @@ def test_run_sync_warns_once_when_reado_shows_a_bot_check() -> None:
     assert isinstance(report, sync.SyncReport)
     # The first blocked list stops the other READO lists; one warning instead of one per list.
     assert calls == [("wishlist",)]
-    assert report.warnings == [
+    assert len(report.warnings) == 2
+    assert report.warnings[0].startswith(
         "READO blockiert gerade den automatischen Zugriff (Cloudflare-Prüfung), "
-        "verwende Listen vom 14.12.",
-        "Bibliothek-Login fehlgeschlagen",
-    ]
+        "verwende Listen vom 14.12.; nächster Versuch am "
+    )
+    assert report.warnings[1] == "Bibliothek-Login fehlgeschlagen"
 
 
 def test_run_sync_skips_lists_when_the_profile_shows_a_bot_check() -> None:
@@ -410,10 +424,49 @@ def test_run_sync_skips_lists_when_the_profile_shows_a_bot_check() -> None:
         report = sync.run_sync(fresh_login=Mock(), client=None, log=lambda _: None)
 
     reado.assert_not_called()
-    assert report.warnings == [
-        "READO blockiert gerade den automatischen Zugriff (Cloudflare-Prüfung)",
-        "Bibliothek-Login fehlgeschlagen",
-    ]
+    assert report.warnings[0].startswith(
+        "READO blockiert gerade den automatischen Zugriff (Cloudflare-Prüfung); nächster Versuch am "
+    )
+    assert report.warnings[1:] == ["Bibliothek-Login fehlgeschlagen"]
+
+
+def test_run_sync_pauses_reado_after_a_bot_check_and_resumes() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from library_tracker.database import open_database
+    from library_tracker.repositories.reado import get_reado_block, record_reado_block
+    from library_tracker.services import sync
+
+    with open_database() as connection:
+        record_reado_block(connection, datetime.now(UTC) - timedelta(hours=2))
+
+    calls: list[tuple[str, ...]] = []
+
+    def lists(*, headless: bool, list_types: tuple[str, ...], **_: object) -> tuple[dict, dict]:
+        calls.append(list_types)
+        return one_book_lists(headless=headless, list_types=list_types)
+
+    with patch.object(sync.LibraryClient, "login", side_effect=LibraryClientError("offline")):
+        paused = _run_sync_with_lists(lists)
+
+    # The day after a block: READO is not asked and nothing warns about it.
+    assert calls == []
+    assert isinstance(paused, sync.SyncReport)
+    assert paused.warnings == ["Bibliothek-Login fehlgeschlagen"]
+
+    with open_database() as connection:
+        connection.execute(
+            "UPDATE reado_blocks SET last_attempt_at = ?",
+            ((datetime.now(UTC) - timedelta(days=1)).isoformat(),),
+        )
+        connection.commit()
+    with patch.object(sync.LibraryClient, "login", side_effect=LibraryClientError("offline")):
+        _run_sync_with_lists(lists)
+
+    # A due attempt that gets through ends the block: READO is read daily again.
+    assert calls == [("wishlist",), ("abandoned",)]
+    with open_database() as connection:
+        assert get_reado_block(connection) is None
 
 
 def test_run_sync_keeps_first_read_when_reread_is_incomplete() -> None:

@@ -73,7 +73,7 @@ READO lists from the public profile (READO_PROFILE; fixed READO_*_URL links as f
 → Telegram overview (only if changed or with warnings; each book once, page counts)
 ```
 
-Failing steps become warnings; the remaining steps still run. A READO list is only treated as empty when READO says so on a normally loaded page; a list that failed to load stays unchanged (an empty list ends all its memberships, which would otherwise trigger Merkliste changes). When READO answers with its Cloudflare bot check (since December 2026), `ReadoBlockedError` stops the remaining READO lists and the run sends one warning with the date of the stored lists; the bot check is never bypassed. The CLI logs every `sync` run in `sync_runs`; `status` prints counts from the database. See `ROADMAP.md` for planned features.
+Failing steps become warnings; the remaining steps still run. A READO list is only treated as empty when READO says so on a normally loaded page; a list that failed to load stays unchanged (an empty list ends all its memberships, which would otherwise trigger Merkliste changes). When READO answers with its Cloudflare bot check (since December 2026), `ReadoBlockedError` stops the remaining READO lists and the run sends one warning with the date of the stored lists; READO is then paused (retries after 1, 2, 4, then every 7 days, state in `reado_blocks`). The bot check is never bypassed. The CLI logs every `sync` run in `sync_runs`; `status` prints counts from the database. See `ROADMAP.md` for planned features.
 
 ## Hard safety constraint
 
