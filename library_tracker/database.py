@@ -223,6 +223,15 @@ CREATE TABLE IF NOT EXISTS telegram_overviews (
     books TEXT
 );
 
+-- READO answered with a bot check: one row while the block lasts. failures counts
+-- blocked attempts in a row, last_attempt_at is the last of them (UTC, ISO).
+CREATE TABLE IF NOT EXISTS reado_blocks (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    blocked_since TEXT NOT NULL,
+    failures INTEGER NOT NULL,
+    last_attempt_at TEXT NOT NULL
+);
+
 -- Last weekly report sent to the chat: its ISO week ("2026-W49") and local send time.
 CREATE TABLE IF NOT EXISTS weekly_reports (
     chat_id TEXT PRIMARY KEY,
@@ -456,11 +465,17 @@ def _migrate_memorize_failures(connection: sqlite3.Connection) -> None:
 
 # Append only: never change, reorder or remove a released migration. Migration N
 # brings a database from version N-1 to N; SCHEMA_VERSION is the newest one.
+def _migrate_reado_blocks(connection: sqlite3.Connection) -> None:
+    """Version 3: remember a READO bot check, so READO is asked again only after a pause."""
+    connection.execute(_table_sql("reado_blocks"))
+
+
 MIGRATIONS: tuple[tuple[str, Callable[[sqlite3.Connection], None]], ...] = (
     ("Schema-Anpassungen aus der Zeit vor den Versionsnummern", _migrate_before_versioning),
     (
         "Fehlversuche je Ausgabe zählen (catalog_editions.memorize_failures)",
         _migrate_memorize_failures,
     ),
+    ("READO-Sperre mit Pausen merken (reado_blocks)", _migrate_reado_blocks),
 )
 SCHEMA_VERSION = len(MIGRATIONS)

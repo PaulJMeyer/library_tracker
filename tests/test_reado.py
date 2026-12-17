@@ -70,3 +70,19 @@ def test_failed_list_page_is_not_empty(final_url: str, status: int | None, text:
     from library_tracker.clients.reado import looks_like_empty_list
 
     assert not looks_like_empty_list(LIST_URL, final_url, status, text)
+
+
+@pytest.mark.parametrize(
+    ("status", "title", "html", "expected"),
+    [
+        (403, "Just a moment...", "", True),
+        (200, "Einen Moment bitte…", "", True),
+        (403, "", '<script src="https://challenges.cloudflare.com/x.js"></script>', True),
+        (200, "READO", '<a href="/de/book/x/9783000000000">Buch</a>', False),
+        (404, "Seite nicht gefunden", "<p>404</p>", False),
+    ],
+)
+def test_bot_check_page_is_recognized(status: int, title: str, html: str, expected: bool) -> None:
+    from library_tracker.clients.reado import looks_like_bot_check
+
+    assert looks_like_bot_check(status, title, html) is expected

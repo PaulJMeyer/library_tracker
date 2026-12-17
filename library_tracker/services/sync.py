@@ -2,22 +2,40 @@
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from functools import partial
 from typing import TypeVar
+from zoneinfo import ZoneInfo
 
 from library_tracker.clients.dnb import DnbError
 from library_tracker.clients.googlebooks import GoogleBooksError
 from library_tracker.clients.library import LibraryClient, LibraryClientError
 from library_tracker.clients.openlibrary import OpenLibraryError
-from library_tracker.clients.reado import ReadoError
-from library_tracker.config import READO_LIST_LABELS, ConfigurationError
+from library_tracker.clients.reado import ReadoBlockedError, ReadoError
+from library_tracker.config import (
+    LOCAL_TIMEZONE,
+    READO_LIST_ENV_VARS,
+    READO_LIST_LABELS,
+    READO_SECOND_PROFILE_ENV_VAR,
+    ConfigurationError,
+)
 from library_tracker.database import open_database
 from library_tracker.logging_config import get_logger, log_step
 from library_tracker.models import ReadoListType, ScrapeResult
 from library_tracker.progress import log
 from library_tracker.repositories.library_matches import get_wishlist_catalog_titles
+from library_tracker.repositories.reado import (
+    ReadoBlock,
+    clear_reado_block,
+    get_reado_block,
+    last_reado_read,
+    next_reado_attempt,
+    reado_attempt_due,
+    record_reado_block,
+)
 from library_tracker.services.library_matching import (
     add_matches_to_merkliste,
     match_wishlist_books,
@@ -101,6 +119,92 @@ def _sync_list(list_type: ReadoListType, url: str) -> int | None:
     return len(results[list_type]["removed_isbns"])
 
 
+_BLOCKED = object()
+
+
+def _try_sync_list(list_type: ReadoListType, url: str) -> int | None | object:
+    """Like _sync_list, but a READO bot check returns _BLOCKED instead of a warning,
+    so the remaining lists are skipped and the run reports it once."""
+    try:
+        return _sync_list(list_type, url)
+    except ReadoBlockedError as exc:
+        _logger.warning("READO blockiert: %s", exc)
+        return _BLOCKED
+
+
+def _local_date(moment: datetime) -> str:
+    return f"{moment.astimezone(ZoneInfo(LOCAL_TIMEZONE)):%d.%m.}"
+
+
+def _blocked_warning(block: ReadoBlock, now: datetime) -> str:
+    """One warning for a READO bot check: since when, which lists, next attempt."""
+    with open_database() as connection:
+        last_read = last_reado_read(connection)
+    since = f", verwende Listen vom {_local_date(last_read)}" if last_read else ""
+    return (
+        "READO blockiert gerade den automatischen Zugriff (Cloudflare-Prüfung)"
+        f"{since}; nächster Versuch am {_local_date(next_reado_attempt(block))}"
+    )
+
+
+def _sync_reado(report: SyncReport, log: Callable[[str], None]) -> bool:
+    """Read the READO lists into the database, unless READO is paused after a bot check.
+
+    After a bot check READO is asked again only after 1, 2, 4 and then every 7 days;
+    only the attempts warn, the paused days are just logged. Returns whether a second
+    wishlist is configured (its section is shown from the stored list either way)."""
+    now = datetime.now(UTC)
+    with open_database() as connection:
+        block = get_reado_block(connection)
+    if not reado_attempt_due(block, now):
+        assert block is not None
+        log(
+            f"READO pausiert nach Cloudflare-Prüfung seit {_local_date(block['blocked_since'])}, "
+            f"nächster Versuch am {_local_date(next_reado_attempt(block))}"
+        )
+        return _second_wishlist_configured()
+
+    # Each list on its own: one list that fails to load must not
+    # keep the others from being updated.
+    with log_step("READO-Listen bestimmen"):
+        plan = plan_reado_lists()
+        for note in plan.notes:
+            log(note)
+        for warning in plan.warnings:
+            _logger.warning(warning)
+    report.warnings.extend(plan.warnings)
+    blocked = plan.blocked
+    for list_type, url in plan.ordered():
+        if blocked:
+            break
+        label = READO_LIST_LABELS[list_type]
+        outcome = report.step(f"READO-Liste {label}", partial(_try_sync_list, list_type, url))
+        if outcome is _BLOCKED:
+            blocked = True
+            continue
+        emptied = outcome
+        if emptied:
+            # A list that really is empty is fine, but one that just lost all its
+            # books is worth a look (once: the next run starts from the empty list).
+            report.warnings.append(f"READO-Liste {label} ist jetzt leer (vorher {emptied} Bücher)")
+
+    with open_database() as connection:
+        if blocked:
+            block = record_reado_block(connection, now)
+        elif clear_reado_block(connection):
+            log("READO ist wieder erreichbar, Listen werden wieder täglich gelesen")
+    if blocked and block is not None:
+        report.warnings.append(_blocked_warning(block, now))
+    return "second_wishlist" in plan.urls or _second_wishlist_configured()
+
+
+def _second_wishlist_configured() -> bool:
+    return any(
+        os.getenv(name, "").strip()
+        for name in (READO_SECOND_PROFILE_ENV_VAR, READO_LIST_ENV_VARS["second_wishlist"])
+    )
+
+
 def _wishlist_titles() -> tuple[list[str], list[str]]:
     """Catalog titles on the own and on the second wishlist."""
     with open_database() as connection:
@@ -118,22 +222,7 @@ def run_sync(
 ) -> SyncReport:
     report = SyncReport()
 
-    # Each list on its own: one list that fails to load must not
-    # keep the others from being updated.
-    with log_step("READO-Listen bestimmen"):
-        plan = plan_reado_lists()
-        for note in plan.notes:
-            log(note)
-        for warning in plan.warnings:
-            _logger.warning(warning)
-    report.warnings.extend(plan.warnings)
-    for list_type, url in plan.ordered():
-        label = READO_LIST_LABELS[list_type]
-        emptied = report.step(f"READO-Liste {label}", partial(_sync_list, list_type, url))
-        if emptied:
-            # A list that really is empty is fine, but one that just lost all its
-            # books is worth a look (once: the next run starts from the empty list).
-            report.warnings.append(f"READO-Liste {label} ist jetzt leer (vorher {emptied} Bücher)")
+    second_wishlist = _sync_reado(report, log)
     report.step("Open Library", resolve_openlibrary)
     report.step("Google Books", resolve_googlebooks)
     report.step("Titelsuche Open Library", link_googlebooks_titles)
@@ -147,7 +236,7 @@ def run_sync(
     if report.scrape is None:
         return report
 
-    if "second_wishlist" in plan.urls:
+    if second_wishlist:
         titles = report.step("Zweite Wunschliste zuordnen", _wishlist_titles)
         if titles is not None:
             report.own_wishlist_titles, report.second_wishlist_titles = titles

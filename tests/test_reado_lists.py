@@ -1,6 +1,6 @@
 import pytest
 
-from library_tracker.clients.reado import ReadoError, parse_profile_lists
+from library_tracker.clients.reado import ReadoBlockedError, ReadoError, parse_profile_lists
 from library_tracker.config import reado_profile_url
 from library_tracker.services.reado_lists import plan_reado_lists
 
@@ -128,3 +128,20 @@ def test_missing_wishlist_is_a_warning() -> None:
     assert plan.warnings == [
         "Keine READO-Wunschliste gefunden (READO_PROFILE oder READO_WISHLIST_URL)"
     ]
+
+
+def test_bot_check_on_profile_blocks_without_extra_warnings(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("READO_PROFILE", "someone")
+    monkeypatch.setenv("READO_SECOND_PROFILE", "partner")
+    monkeypatch.setenv("READO_WISHLIST_URL", "https://reado.app/de/lists/w")
+    profiles: list[str] = []
+
+    def blocked(url: str):  # type: ignore[no-untyped-def]
+        profiles.append(url)
+        raise ReadoBlockedError("Cloudflare")
+
+    plan = plan_reado_lists(read_profile=blocked)
+
+    assert plan.blocked
+    assert profiles == ["https://reado.app/de/profile/someone"]  # second profile not tried
+    assert plan.warnings == []

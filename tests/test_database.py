@@ -155,4 +155,4 @@ def test_migration_2_counts_existing_failed_editions_once(tmp_path: Path) -> Non
     connection.close()
 
     assert rows == [("a", 1), ("b", 0)]
-    assert version == SCHEMA_VERSION == 2
+    assert version == SCHEMA_VERSION == 3

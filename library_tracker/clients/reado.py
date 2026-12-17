@@ -45,8 +45,36 @@ EMPTY_LIST_PATTERN = re.compile(
 )
 
 
+# Signs of the Cloudflare bot check ("Just a moment...") that READO answers
+# automated requests with since December 2026 instead of the real page.
+BOT_CHECK_TITLE_PATTERN = re.compile(r"^\s*(?:just a moment|einen moment)", re.IGNORECASE)
+BOT_CHECK_HTML_MARKERS = ("challenges.cloudflare.com", "cf-chl", "_cf_chl_opt")
+
+
 class ReadoError(RuntimeError):
     """Raised when a public READO list cannot be read reliably."""
+
+
+class ReadoBlockedError(ReadoError):
+    """READO answered with a bot check instead of the page; other pages will fail too."""
+
+
+def looks_like_bot_check(status: int | None, title: str, html: str) -> bool:
+    """True for the Cloudflare challenge page that READO shows to automated browsers."""
+    if BOT_CHECK_TITLE_PATTERN.search(title):
+        return True
+    return status in {403, 429, 503} and any(marker in html for marker in BOT_CHECK_HTML_MARKERS)
+
+
+def _raise_if_bot_check(page: Page, status: int | None) -> None:
+    try:
+        title, html = page.title(), page.content()
+    except Exception:  # noqa: BLE001 - diagnosis only
+        return
+    if looks_like_bot_check(status, title, html):
+        raise ReadoBlockedError(
+            f"READO zeigt eine Cloudflare-Bot-Prüfung statt der Seite (HTTP {status})."
+        )
 
 
 def parse_book_href(href: str) -> ReadoListEntry | None:
@@ -133,7 +161,8 @@ def read_list(
     """Book entries of a public READO list.
 
     Returns an empty list only when READO itself says the list has no books;
-    a page that did not load (no book links, redirect, error status) raises ReadoError.
+    a page that did not load (no book links, redirect, error status) raises ReadoError,
+    a Cloudflare bot check instead of the list raises ReadoBlockedError.
     """
     parsed = urlparse(list_url)
     if parsed.scheme != "https" or parsed.netloc not in {"reado.app", "www.reado.app"}:
@@ -154,6 +183,7 @@ def read_list(
                 page.wait_for_selector('a[href*="/book/"]', timeout=BOOK_LINK_TIMEOUT_MS)
             except PlaywrightTimeoutError as exc:
                 status = response.status if response else None
+                _raise_if_bot_check(page, status)
                 if looks_like_empty_list(list_url, page.url, status, _page_text(page)):
                     return []
                 raise ReadoError(
@@ -217,6 +247,7 @@ def read_profile_lists(profile_url: str, *, headless: bool = True) -> dict[Reado
             try:
                 page.wait_for_selector('a[href*="/lists/"]', timeout=BOOK_LINK_TIMEOUT_MS)
             except PlaywrightTimeoutError as exc:
+                _raise_if_bot_check(page, status)
                 raise ReadoError(
                     f"No lists found on the READO profile ({_describe_page(page, status)})."
                 ) from exc
