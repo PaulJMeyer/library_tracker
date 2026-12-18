@@ -23,6 +23,8 @@ database artifact and answers in Telegram after about 1–2 minutes.
 | `/fehlend` | `library-tracker missing-books --telegram`: wishlist books that are not on the Merkliste, grouped by reason (not found, only e-book, single volume, still searching) |
 | `/bestellen` | `library-tracker order-list --telegram`: the Bestellbar books of the last daily run, one button each (see below) |
 | `/alt` | `library-tracker unlisted-entries --telegram`: Merkliste entries that belong to no book on a READO wishlist (e.g. from before library-tracker), with a button that removes all of them (see below) |
+| `/wunschliste ISBN …` | `library-tracker wishlist-import wishlist --isbns … --out lists/wishlist.txt --telegram`: the own wishlist, as produced by the bookmarklet on the READO list; compared with the database, answered, and kept as artifact `wishlist` for the daily run |
+| `/wunschliste2 ISBN …` | the same for the second wishlist (artifact `second-wishlist`); each list stays on its own, a book leaves the Merkliste only when it is on neither |
 | `/lauf` | starts the daily run now (waits if one is already running) |
 | `/hilfe` | list of commands (also for `/start` and any other text) |
 
@@ -113,7 +115,7 @@ Open `https://<worker>.<account>.workers.dev/setup?secret=<TELEGRAM_WEBHOOK_SECR
 It registers the webhook (with the secret token, for messages and button taps) and the
 command menu, and should answer "✅ Webhook und Befehlsmenü eingerichtet". Then send
 `/status` to the bot. Open it again after a Worker update that adds commands or buttons
-(e.g. `/bestellen`, `/alt`), so Telegram also delivers button taps and shows the new menu.
+(e.g. `/bestellen`, `/alt`, `/wunschliste`), so Telegram also delivers button taps and shows the new menu.
 
 ## Development
 

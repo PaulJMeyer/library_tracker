@@ -26,6 +26,12 @@ OWN_PROFILE_LIST_TYPES: tuple[ReadoListType, ...] = ("wishlist", *FINISHED_LIST_
 ProfileReader = Callable[[str], dict[ReadoListType, str]]
 
 
+def reado_configured() -> bool:
+    """Any READO profile or list link in the environment."""
+    names = [READO_PROFILE_ENV_VAR, READO_SECOND_PROFILE_ENV_VAR, *READO_LIST_ENV_VARS.values()]
+    return any(os.getenv(name, "").strip() for name in names)
+
+
 @dataclass
 class ReadoListPlan:
     urls: dict[ReadoListType, str] = field(default_factory=dict)
@@ -69,7 +75,10 @@ def plan_reado_lists(read_profile: ProfileReader = read_profile_lists) -> ReadoL
 
     Only the wishlists are read unless READO_FINISHED_LISTS is set: a book that
     leaves a wishlist leaves the Merkliste anyway, so the finished lists cost READO
-    requests for little gain."""
+    requests for little gain.
+
+    Without any READO variable READO is not read at all: the wishlists are then sent
+    to the Telegram bot (/wunschliste, /wunschliste2), see services/wishlist_import."""
     plan = ReadoListPlan()
     with_finished = finished_lists_enabled()
     ignored: list[str] = []
@@ -106,7 +115,9 @@ def plan_reado_lists(read_profile: ProfileReader = read_profile_lists) -> ReadoL
         else:
             plan.warnings.append("Zweites READO-Profil zeigt keine Wishlist")
 
-    if "wishlist" not in plan.urls and not plan.blocked:
+    if not reado_configured():
+        plan.notes.append("READO nicht eingerichtet: Wunschlisten kommen per /wunschliste vom Bot")
+    elif "wishlist" not in plan.urls and not plan.blocked:
         plan.warnings.append(
             "Keine READO-Wunschliste gefunden (READO_PROFILE oder READO_WISHLIST_URL)"
         )

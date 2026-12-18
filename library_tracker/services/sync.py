@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import partial
+from pathlib import Path
 from typing import TypeVar
 from zoneinfo import ZoneInfo
 
@@ -31,6 +32,7 @@ from library_tracker.repositories.reado import (
     ReadoBlock,
     clear_reado_block,
     get_reado_block,
+    has_active_list,
     last_reado_read,
     next_reado_attempt,
     reado_attempt_due,
@@ -51,9 +53,18 @@ from library_tracker.services.metadata import (
 )
 from library_tracker.services.reado_lists import plan_reado_lists
 from library_tracker.services.reado_sync import sync_lists
+from library_tracker.services.wishlist_import import (
+    ImportListType,
+    WishlistImportError,
+    apply_import,
+    configured_list_files,
+    list_owner,
+    read_list_file,
+)
 from library_tracker.titles import merkliste_title_key
 
 EXPECTED_ERRORS = (
+    WishlistImportError,
     ConfigurationError,
     ReadoError,
     OpenLibraryError,
@@ -147,6 +158,24 @@ def _blocked_warning(block: ReadoBlock, now: datetime) -> str:
     )
 
 
+def _apply_sent_list(list_type: ImportListType, path: Path) -> None:
+    submitted_at, isbns = read_list_file(path)
+    with open_database() as connection:
+        apply_import(connection, list_type, isbns, submitted_at)
+
+
+def _apply_sent_lists(report: SyncReport, log: Callable[[str], None]) -> None:
+    """Wishlists sent to the Telegram bot, each on its own (see services/wishlist_import).
+
+    A list that was not sent (or whose artifact expired) keeps its stored state."""
+    for list_type, path in configured_list_files().items():
+        owner = list_owner(list_type)
+        if not path.is_file():
+            log(f"{owner}: keine neue Liste vom Bot, der gespeicherte Stand bleibt")
+            continue
+        report.step(f"{owner} (vom Bot)", partial(_apply_sent_list, list_type, path))
+
+
 def _sync_reado(report: SyncReport, log: Callable[[str], None]) -> bool:
     """Read the READO lists into the database, unless READO is paused after a bot check.
 
@@ -199,10 +228,14 @@ def _sync_reado(report: SyncReport, log: Callable[[str], None]) -> bool:
 
 
 def _second_wishlist_configured() -> bool:
-    return any(
+    """A second wishlist from READO, or one sent to the bot (/wunschliste2)."""
+    if any(
         os.getenv(name, "").strip()
         for name in (READO_SECOND_PROFILE_ENV_VAR, READO_LIST_ENV_VARS["second_wishlist"])
-    )
+    ):
+        return True
+    with open_database() as connection:
+        return has_active_list(connection, "second_wishlist")
 
 
 def _wishlist_titles() -> tuple[list[str], list[str]]:
@@ -222,6 +255,7 @@ def run_sync(
 ) -> SyncReport:
     report = SyncReport()
 
+    _apply_sent_lists(report, log)
     second_wishlist = _sync_reado(report, log)
     report.step("Open Library", resolve_openlibrary)
     report.step("Google Books", resolve_googlebooks)

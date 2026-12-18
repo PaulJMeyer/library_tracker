@@ -74,6 +74,12 @@ Each sample book shows one rule of the daily run: two editions shown once, a fre
 
 ### READO
 
+**Since December 2026 the wishlists are sent to the Telegram bot.** READO answers automated browsers with a Cloudflare bot check, and when asked, READO declined to allow automated access and has no export. So library-tracker no longer reads READO itself. Instead the user opens a READO wishlist in their own browser and taps a bookmarklet (`library-tracker bookmarklet wishlist` / `second_wishlist` prints it): it scrolls the page to the end, collects the ISBNs of the book links on it and shows a ready message (`/wunschliste 978… 978…` or `/wunschliste2 …`) with a copy button. Sent to the bot, the Cloudflare Worker starts the command workflow, which compares the list with the database and answers ("Deine Wunschliste gespeichert: 52 Bücher, ➕ 3 neu …, ➖ 1 nicht mehr drauf …, Alex' Wunschliste: 38 Bücher, Stand 11.12."), and keeps it as an artifact of its own (`wishlist`, `second-wishlist`). The daily run applies the newest list of each (`WISHLIST_FILE`, `SECOND_WISHLIST_FILE`).
+
+The two wishlists stay independent, as with two READO profiles: which list a message is for is fixed by the bookmarklet, not by the page; sending one list never changes the other; and a book leaves the Merkliste only when it is on neither wishlist. A book that is read moves to another READO list and so leaves the wishlist, which is enough to remove it. A list that was never sent, or whose artifact expired after 90 days, keeps its stored state. READO only sees a normal page view by the user.
+
+The direct READO reading below is still there (for READO accounts that allow it), but only runs when a `READO_*` variable is set.
+
 Public READO lists can be synchronized independently:
 
 - `wishlist`
@@ -144,7 +150,12 @@ python -m library_tracker loan-stats --top 10 --telegram   # answer to the bot c
 python -m library_tracker weekly-report
 python -m library_tracker weekly-report --telegram
 
-# READO
+# Wishlists sent to the bot (the command workflow runs this for /wunschliste, /wunschliste2)
+python -m library_tracker wishlist-import wishlist --isbns "978… 978…" --out lists/wishlist.txt
+python -m library_tracker bookmarklet wishlist           # javascript: address for the bookmark
+python -m library_tracker bookmarklet second_wishlist --source   # readable JavaScript
+
+# READO (direct reading, only where READO allows it)
 python -m library_tracker reado-wishlist
 python -m library_tracker reado-sync
 python -m library_tracker reado-sync --headless

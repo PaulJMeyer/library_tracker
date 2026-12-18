@@ -7,6 +7,8 @@
 # only a FREE branch order is ever sent, and only after the confirm button (never a
 # paid reservation / Vormerkung). alt-entfernen logs in too and removes Merkliste
 # entries only after the button and a fresh check of the Merkliste.
+# wunschliste / wunschliste2 (sent with the bookmarklets) only compare the list with
+# the database and keep it as its own artifact; the daily run applies it.
 
 name: Telegram command
 
@@ -16,14 +18,14 @@ on:
       command:
         description: "Bot command"
         type: choice
-        options: [status, top, fehlend, bestellbar, bestellen-pruefen, bestellen, alt, alt-entfernen]
+        options: [status, top, fehlend, bestellbar, bestellen-pruefen, bestellen, alt, alt-entfernen, wunschliste, wunschliste2]
         required: true
       count:
         description: "Number of titles for /top"
         type: string
         default: "10"
       target:
-        description: "Copy number for bestellen-pruefen / bestellen, list fingerprint for alt-entfernen (set by the Telegram button)"
+        description: "Copy number for bestellen-pruefen / bestellen, list fingerprint for alt-entfernen (set by the Telegram button), ISBNs for wunschliste / wunschliste2"
         type: string
         default: ""
 
@@ -66,7 +68,7 @@ jobs:
           COMMAND: ${{ inputs.command }}
           COUNT: ${{ inputs.count }}
           TARGET: ${{ inputs.target }}
-          READO_SECOND_WISHLIST_NAME: ""  # same first name as in daily.yml (for /fehlend)
+          READO_SECOND_WISHLIST_NAME: ""  # same first name as in daily.yml (for /fehlend, /wunschliste)
           # Only used by bestellen-pruefen / bestellen / alt-entfernen (library login):
           LIBRARY_USERNAME: ${{ secrets.LIBRARY_USERNAME }}
           LIBRARY_PASSWORD: ${{ secrets.LIBRARY_PASSWORD }}
@@ -89,7 +91,23 @@ jobs:
             alt-entfernen)
               case "$TARGET" in ''|*[!0-9]*) echo "Invalid fingerprint"; exit 1 ;; esac
               library-tracker unlisted-remove "$TARGET" --confirm --telegram ;;
+            wunschliste|wunschliste2)
+              case "$TARGET" in ''|*[!0-9\ ]*) echo "Invalid ISBN list"; exit 1 ;; esac
+              LIST=wishlist; [ "$COMMAND" = "wunschliste2" ] && LIST=second_wishlist
+              library-tracker wishlist-import "$LIST" --isbns "$TARGET" \
+                --out "lists/$LIST.txt" --telegram ;;
           esac
+
+      # One artifact per wishlist, so sending both lists in a row never overwrites
+      # the other one. The daily run reads the newest of each.
+      - name: Keep the sent wishlist for the daily run
+        if: inputs.command == 'wunschliste' || inputs.command == 'wunschliste2'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.command == 'wunschliste' && 'wishlist' || 'second-wishlist' }}
+          path: lists/
+          retention-days: 90
+          if-no-files-found: error
 
       - name: Report failure in Telegram
         if: failure()

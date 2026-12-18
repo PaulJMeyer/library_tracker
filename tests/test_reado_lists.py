@@ -144,13 +144,23 @@ def test_only_wishlists_are_read_by_default(monkeypatch) -> None:  # type: ignor
     assert plan.warnings == []
 
 
-def test_missing_wishlist_is_a_warning() -> None:
+def test_missing_wishlist_is_a_warning(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("READO_PROFILE", "someone")
+
     plan = plan_reado_lists(read_profile=lambda _: {})
 
     assert plan.urls == {}
     assert plan.warnings == [
         "Keine READO-Wunschliste gefunden (READO_PROFILE oder READO_WISHLIST_URL)"
     ]
+
+
+def test_without_reado_variables_nothing_is_read_and_nothing_warns() -> None:
+    plan = plan_reado_lists(read_profile=lambda _: pytest.fail("no profile configured"))
+
+    assert plan.urls == {}
+    assert plan.warnings == []
+    assert plan.notes == ["READO nicht eingerichtet: Wunschlisten kommen per /wunschliste vom Bot"]
 
 
 def test_bot_check_on_profile_blocks_without_extra_warnings(monkeypatch) -> None:  # type: ignore[no-untyped-def]

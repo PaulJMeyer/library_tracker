@@ -17,6 +17,7 @@ library_tracker/
 │   ├── models.py
 │   ├── order_messages.py
 │   ├── output.py
+│   ├── bookmarklet.py
 │   ├── logging_config.py
 │   ├── progress.py
 │   ├── telegram_messages.py
@@ -56,6 +57,7 @@ library_tracker/
 │       ├── library_scrape.py
 │       ├── reado_lists.py
 │       ├── reado_sync.py
+│       ├── wishlist_import.py
 │       ├── metadata.py
 │       ├── library_matching.py
 │       ├── merkliste_cleanup.py
@@ -87,6 +89,7 @@ library_tracker/
 │   ├── test_reado.py
 │   ├── test_series_titles.py
 │   ├── test_reado_lists.py
+│   ├── test_wishlist_import.py
 │   ├── test_unlisted_entries.py
 │   ├── test_repositories.py
 │   ├── test_services.py
@@ -413,7 +416,15 @@ Orchestrates the legacy library-wishlist workflow:
 
 ### `services/reado_lists.py`
 
-`plan_reado_lists()` decides which READO lists a run reads and from which URL. With `READO_PROFILE` the URLs come from the public profile, so a list whose ID changed is found again and a list the profile no longer shows is skipped (log note, no warning, memberships unchanged). `READO_SECOND_PROFILE` provides the second wishlist. The `READO_*_URL` variables are the fallback without a profile or when the profile cannot be read (then with a warning). A missing wishlist is a warning. A Cloudflare bot check on a profile sets `plan.blocked` instead of a warning; the second profile is then not tried. The finished lists (TBR, reading, completed, abandoned) are only planned with `READO_FINISHED_LISTS` (`config.finished_lists_enabled()`); otherwise their profile sections are skipped and set `READO_*_URL` variables are ignored with a log note.
+`plan_reado_lists()` decides which READO lists a run reads and from which URL. With `READO_PROFILE` the URLs come from the public profile, so a list whose ID changed is found again and a list the profile no longer shows is skipped (log note, no warning, memberships unchanged). `READO_SECOND_PROFILE` provides the second wishlist. The `READO_*_URL` variables are the fallback without a profile or when the profile cannot be read (then with a warning). A missing wishlist is a warning, but only when some READO variable is set: without any (`reado_configured()`), READO is not read at all and the wishlists come from the bot. A Cloudflare bot check on a profile sets `plan.blocked` instead of a warning; the second profile is then not tried. The finished lists (TBR, reading, completed, abandoned) are only planned with `READO_FINISHED_LISTS` (`config.finished_lists_enabled()`); otherwise their profile sections are skipped and set `READO_*_URL` variables are ignored with a log note.
+
+### `services/wishlist_import.py`
+
+Wishlists sent to the Telegram bot (READO does not allow automated access since December 2026). `parse_isbns()` takes the valid ISBN-13s of a bot message; `preview_import()` compares a list with the stored one (new, no longer on it, still on the other wishlist) and `format_import_reply()` writes the answer, with the state of the other wishlist and the rule that only books on neither list leave the Merkliste. `write_list_file()`/`read_list_file()` keep the list as a small file (send time + ISBNs; the command workflow keeps it as an artifact per wishlist), `configured_list_files()` reads `WISHLIST_FILE`/`SECOND_WISHLIST_FILE`, and `apply_import()` saves one wishlist's memberships without touching the other (an empty READO link keeps a stored one).
+
+### `bookmarklet.py`
+
+The two bookmarklets (`bookmarklet_url()`, `bookmarklet_source()`): run on a READO list the user opened, they scroll to the end, collect the ISBNs of the book links and show `/wunschliste …` or `/wunschliste2 …` with a copy button. Which list a message is for is fixed by the bookmarklet.
 
 ### `services/reado_sync.py`
 
@@ -458,7 +469,7 @@ Merkliste entries that belong to no book on either wishlist (compared with the s
 
 ### `services/sync.py`
 
-Runs the full pipeline step by step (READO lists one by one, metadata, catalog search, Merkliste read/clean up/add, re-read in a fresh library session after changes, assignment of titles to the second wishlist). A failing step is recorded as a warning and the remaining steps still run. A READO list that is now empty but had books before adds one warning. A READO bot check stops the remaining READO lists, adds one warning and pauses READO: it is asked again after 1, 2, 4 and then every 7 days (paused days are only logged, the stored lists are used); the first attempt that gets through ends the pause. `run_library_steps()` holds the steps that need a logged-in library (catalog search to Merkliste re-read), so the demo mode can run them against its offline catalog. The CLI then formats the Telegram overview and sends it if it changed (or if there are warnings), and logs the run in `sync_runs`.
+Runs the full pipeline step by step (wishlists sent to the bot, each on its own and only if its list file exists, READO lists one by one, metadata, catalog search, Merkliste read/clean up/add, re-read in a fresh library session after changes, assignment of titles to the second wishlist). A failing step is recorded as a warning and the remaining steps still run. A READO list that is now empty but had books before adds one warning. A READO bot check stops the remaining READO lists, adds one warning and pauses READO: it is asked again after 1, 2, 4 and then every 7 days (paused days are only logged, the stored lists are used); the first attempt that gets through ends the pause. `run_library_steps()` holds the steps that need a logged-in library (catalog search to Merkliste re-read), so the demo mode can run them against its offline catalog. The CLI then formats the Telegram overview and sends it if it changed (or if there are warnings), and logs the run in `sync_runs`.
 
 ## Demo mode
 
