@@ -38,8 +38,10 @@ jobs:
       - name: Install library-tracker from the public repository
         run: python -m pip install "git+https://github.com/PaulJMeyer/library_tracker@master"
 
-      - name: Install Chromium for READO
-        run: python -m playwright install --with-deps chromium
+      # Only needed while READO is read directly (READO_* secrets). READO does not
+      # allow that any more; the wishlists are sent to the bot instead (bookmarklets).
+      # - name: Install Chromium for READO
+      #   run: python -m playwright install --with-deps chromium
 
       - name: Restore previous SQLite database
         env:
@@ -58,6 +60,22 @@ jobs:
             echo "No previous database artifact found, starting with an empty database."
           fi
 
+      # Newest list sent with each bookmarklet (/wunschliste, /wunschliste2). A list that
+      # was never sent or whose artifact expired keeps its stored state.
+      - name: Restore wishlists sent to the bot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p lists
+          for NAME in wishlist second-wishlist; do
+            RUN_ID=$(gh api "repos/$GH_REPO/actions/artifacts?name=$NAME&per_page=20" \
+              --jq '[.artifacts[] | select(.expired == false)][0].workflow_run.id // empty')
+            if [ -n "$RUN_ID" ]; then
+              gh run download "$RUN_ID" --name "$NAME" --dir lists
+            fi
+          done
+
       # Full pipeline: READO lists -> metadata -> catalog search (a few new
       # ISBNs per book and run) -> remove finished books from the Merkliste ->
       # add found wishlist books -> Telegram overview. Failing steps are reported as a warning in
@@ -66,17 +84,14 @@ jobs:
         env:
           LIBRARY_USERNAME: ${{ secrets.LIBRARY_USERNAME }}
           LIBRARY_PASSWORD: ${{ secrets.LIBRARY_PASSWORD }}
-          # READO user names: the list links are read from the public profiles.
-          READO_PROFILE: ${{ secrets.READO_PROFILE }}
-          READO_SECOND_PROFILE: ${{ secrets.READO_SECOND_PROFILE }}
-          # Fallback list links (used without a profile or when it cannot be read).
-          READO_WISHLIST_URL: ${{ secrets.READO_WISHLIST_URL }}
-          # Optional second READO account: its wishlist gets its own Telegram section.
-          READO_SECOND_WISHLIST_URL: ${{ secrets.READO_SECOND_WISHLIST_URL }}
+          # Wishlists sent to the bot (restored above); each one is kept on its own.
+          WISHLIST_FILE: lists/wishlist.txt
+          SECOND_WISHLIST_FILE: lists/second_wishlist.txt
           READO_SECOND_WISHLIST_NAME: ""  # owner's first name for the heading "Von <Name>s Wunschliste:"
-          # Only the wishlists are read by default. The finished lists (TBR, reading,
-          # completed, abandoned) only with READO_FINISHED_LISTS: "1" (plus their
-          # READO_*_URL secrets as fallback without a profile).
+          # READO itself is only read with these secrets (and the Chromium step above).
+          # READO answers automated access with a bot check and does not allow it, so
+          # leave them unset:
+          # READO_PROFILE / READO_SECOND_PROFILE / READO_WISHLIST_URL / READO_SECOND_WISHLIST_URL
           OPENLIBRARY_CONTACT_EMAIL: ${{ secrets.OPENLIBRARY_CONTACT_EMAIL }}
           GOOGLE_BOOKS_API_KEY: ${{ secrets.GOOGLE_BOOKS_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

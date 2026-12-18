@@ -31,6 +31,8 @@ READO is the source of truth for reading state. The daily `sync` command caches 
 
 ## Current READO workflow
 
+Since December 2026 READO is not read by the tracker (READO declined automated access, no export). The user sends each wishlist to the bot with a bookmarklet (`bookmarklet.py`; `/wunschliste`, `/wunschliste2`); `services/wishlist_import.py` compares it with the database, answers, and writes a list file kept as an artifact per wishlist; the daily run applies the newest one (`WISHLIST_FILE`, `SECOND_WISHLIST_FILE`). The two wishlists are independent: a book leaves the Merkliste only when it is on neither. The direct READO reading below only runs when a `READO_*` variable is set.
+
 Configured list types:
 
 - wishlist
@@ -63,7 +65,7 @@ Only active wishlist books get metadata.
 ## Daily pipeline (`services/sync.py`)
 
 ```text
-READO wishlists from the public profiles (READO_PROFILE; fixed READO_*_URL links as fallback; finished lists only with READO_FINISHED_LISTS), one step per list
+wishlists sent to the bot (list files), then READO wishlists from the public profiles (READO_PROFILE; fixed READO_*_URL links as fallback; finished lists only with READO_FINISHED_LISTS), one step per list
 → metadata for new wishlist books
 → incremental catalog search
 → read Merkliste

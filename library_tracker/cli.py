@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import html
 import time
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -8,6 +9,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from library_tracker.bookmarklet import bookmarklet_source, bookmarklet_url
 from library_tracker.bot_replies import (
     DEFAULT_TOP,
     MAX_TOP,
@@ -96,6 +98,15 @@ from library_tracker.services.weekly_report import (
     build_weekly_report,
     report_week,
     weekly_report_due,
+)
+from library_tracker.services.wishlist_import import (
+    IMPORT_LIST_TYPES,
+    ImportListType,
+    WishlistImportError,
+    format_import_reply,
+    parse_isbns,
+    preview_import,
+    write_list_file,
 )
 from library_tracker.telegram_messages import (
     format_telegram_message,
@@ -275,6 +286,29 @@ def build_parser() -> argparse.ArgumentParser:
         help="Show the weekly summary of the last 7 days from the database.",
     )
     weekly.add_argument("--telegram", action="store_true", help="Send the summary via Telegram.")
+    wishlist_import = commands.add_parser(
+        "wishlist-import",
+        help="Check a wishlist sent to the bot (/wunschliste, /wunschliste2) against the "
+        "database and write it as a list file for the daily run.",
+    )
+    wishlist_import.add_argument("list", choices=IMPORT_LIST_TYPES)
+    wishlist_import.add_argument(
+        "--isbns", required=True, help="The ISBNs of the list (any separators)."
+    )
+    wishlist_import.add_argument(
+        "--out", type=Path, required=True, help="List file to write (read by the daily run)."
+    )
+    wishlist_import.add_argument(
+        "--telegram", action="store_true", help="Answer in Telegram instead of printing."
+    )
+    bookmarklet = commands.add_parser(
+        "bookmarklet",
+        help="Print the bookmarklet that sends an open READO wishlist to the bot.",
+    )
+    bookmarklet.add_argument("list", choices=IMPORT_LIST_TYPES)
+    bookmarklet.add_argument(
+        "--source", action="store_true", help="Readable JavaScript instead of the bookmark."
+    )
     sync = commands.add_parser(
         "sync",
         help="Daily pipeline: READO, metadata, catalog matches, Merkliste, overview.",
@@ -760,6 +794,30 @@ def _run_library_match(isbn: str) -> int:
     return 0
 
 
+def _run_wishlist_import(
+    list_type: ImportListType, isbn_text: str, out: Path, *, telegram: bool
+) -> int:
+    """The database stays unchanged: the daily run applies the list file."""
+    isbns = parse_isbns(isbn_text)
+    try:
+        with open_database() as connection:
+            preview = preview_import(connection, list_type, isbns)
+    except WishlistImportError as exc:
+        reply = f"⚠️ {html.escape(str(exc))} Nichts gespeichert."
+        if telegram:
+            _telegram_client().send_message(reply)
+        print(reply)
+        return 1
+    write_list_file(out, isbns, datetime.now(UTC))
+    reply = format_import_reply(preview)
+    if telegram:
+        _telegram_client().send_message(reply)
+        print("Telegram reply sent.")
+    else:
+        print(reply)
+    return 0
+
+
 def _telegram_client() -> TelegramClient:
     token, chat_id = get_telegram_settings()
     return TelegramClient(token, chat_id)
@@ -808,6 +866,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _dispatch(args: argparse.Namespace) -> int:
     if args.command in (None, "scrape"):
         return _run_scrape(telegram=bool(getattr(args, "telegram", False)))
+    if args.command == "wishlist-import":
+        return _run_wishlist_import(
+            args.list, str(args.isbns), args.out, telegram=bool(args.telegram)
+        )
+    if args.command == "bookmarklet":
+        print(bookmarklet_source(args.list) if args.source else bookmarklet_url(args.list))
+        return 0
     if args.command == "telegram-test":
         return _run_telegram_test()
     if args.command == "status":

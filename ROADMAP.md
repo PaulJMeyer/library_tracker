@@ -15,7 +15,9 @@ Features that change the Telegram message are done one after another, not in par
 
 ### P1 — READO access
 
-- [ ] get the READO lists again although READO now shows automated browsers a Cloudflare bot check (December 2026): ask READO for an export or API; check whether the run from an own server at home gets through. The bot check is not bypassed.
+- [x] READO asked (December 2026): no export, no API, automated access not allowed. The READO secrets are deleted; the tracker no longer reads READO.
+- [x] wishlists sent to the bot instead: two bookmarklets (own and second wishlist) turn the READO list open in the user's browser into `/wunschliste …` / `/wunschliste2 …`; each list is kept on its own, a book leaves the Merkliste only when it is on neither (December 2026)
+- [ ] if useful: share single READO books to the bot (the ISBN is in the shared link) to add them without the full list
 
 ### P2 — Loans and orders from Telegram (only with explicit confirmation)
 

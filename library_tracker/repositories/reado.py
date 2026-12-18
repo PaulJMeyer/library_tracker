@@ -34,7 +34,9 @@ def sync_reado_list(
             INSERT INTO reado_books (isbn13, reado_url, first_seen_at, last_seen_at)
             VALUES (?, ?, ?, ?)
             ON CONFLICT(isbn13) DO UPDATE SET
-                reado_url = excluded.reado_url,
+                -- Lists sent to the bot carry no READO link: keep the stored one.
+                reado_url = CASE WHEN excluded.reado_url = '' THEN reado_books.reado_url
+                                 ELSE excluded.reado_url END,
                 last_seen_at = excluded.last_seen_at
             """,
             [(entry["isbn13"], entry["reado_url"], checked_at, checked_at) for entry in entries],
@@ -143,3 +145,14 @@ def clear_reado_block(connection: sqlite3.Connection) -> bool:
     """End a block after READO answered normally again; True if there was one."""
     with connection:
         return connection.execute("DELETE FROM reado_blocks").rowcount > 0
+
+
+def has_active_list(connection: sqlite3.Connection, list_type: str) -> bool:
+    """True when at least one book is on the list now."""
+    return (
+        connection.execute(
+            "SELECT 1 FROM reado_list_memberships WHERE list_type = ? AND is_active = 1 LIMIT 1",
+            (list_type,),
+        ).fetchone()
+        is not None
+    )
