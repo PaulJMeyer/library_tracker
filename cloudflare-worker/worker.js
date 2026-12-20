@@ -10,8 +10,10 @@
  *    step and removing Merkliste entries without a wishlist book (see
  *    CALLBACK_ACTIONS); the same pattern is meant for renewals later.
  *
- * The Worker never sees personal data: it only forwards a command name and a
- * number (a count, a copy number or a list fingerprint) to GitHub. Configuration (see README.md):
+ * The Worker stores nothing: it forwards a command name and a number (a count,
+ * a copy number or a list fingerprint) to GitHub, and for /wunschliste and
+ * /wunschliste2 the ISBNs of a wishlist the user sent with a bookmarklet
+ * (READO does not allow automated access, so the lists come from the user). Configuration (see README.md):
  *   secrets: GITHUB_TOKEN, TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET
  *   variables: GITHUB_REPO, TELEGRAM_CHAT_ID
  *   optional: GITHUB_BRANCH (main), DAILY_WORKFLOW (daily.yml),
@@ -22,6 +24,8 @@ export const DEFAULT_TOP = 10;
 // A confirm button ("ok:...", "ar:...") is only accepted this long after the runner sent it.
 export const CONFIRM_MAX_AGE_MINUTES = 30;
 export const MAX_TOP = 50;
+// Wishlists sent to the bot; the runner keeps each one on its own.
+export const WISHLIST_COMMANDS = { wunschliste: "wunschliste", wunschliste2: "wunschliste2" };
 
 export const BOT_COMMANDS = [
   { command: "status", description: "Datenbank-Statistik und letzter Lauf" },
@@ -30,6 +34,8 @@ export const BOT_COMMANDS = [
   { command: "bestellen", description: "Bestellbare Bücher kostenlos bestellen (mit Bestätigung)" },
   { command: "alt", description: "Merkliste-Einträge ohne Wunschliste (mit Entfernen-Button)" },
   { command: "lauf", description: "Täglichen Lauf jetzt starten" },
+  { command: "wunschliste", description: "Eigene Wunschliste speichern (Lesezeichen)" },
+  { command: "wunschliste2", description: "Zweite Wunschliste speichern (Lesezeichen)" },
   { command: "hilfe", description: "Alle Befehle" },
 ];
 
@@ -42,6 +48,8 @@ export const HELP_TEXT = [
   "/bestellen – Bücher aus einer Zweigstelle kostenlos in die Zentralbibliothek bestellen (Button, dann Bestätigung; nie eine Vormerkung)",
   "/alt – Merkliste-Einträge, die zu keinem Buch auf einer Wunschliste gehören (Button entfernt alle, mit erneuter Prüfung)",
   "/lauf – täglichen Lauf jetzt starten",
+  "/wunschliste ISBN … – eigene Wunschliste speichern (Text vom Lesezeichen auf der READO-Liste)",
+  "/wunschliste2 ISBN … – zweite Wunschliste speichern; jede Liste bleibt für sich, von der Merkliste fliegt nur, was auf keiner steht",
   "/hilfe – diese Übersicht",
   "",
   "Antworten kommen nach etwa 1–2 Minuten, weil GitHub den Befehl ausführt.",
@@ -49,7 +57,7 @@ export const HELP_TEXT = [
 
 /** Parse "/top@MyBot 5" into { name: "top", count: 5 }; null for non-commands. */
 export function parseCommand(text) {
-  const match = /^\/([a-zA-Z_]+)(?:@\w+)?(?:\s+(.*))?$/s.exec((text || "").trim());
+  const match = /^\/([a-zA-Z_][a-zA-Z0-9_]*)(?:@\w+)?(?:\s+(.*))?$/s.exec((text || "").trim());
   if (!match) return null;
   const name = match[1].toLowerCase();
   const argument = (match[2] || "").trim();
@@ -64,7 +72,15 @@ export function parseCommand(text) {
     return { name: "top", count };
   }
   if (name === "hilfe" || name === "help" || name === "start") return { name: "hilfe" };
+  if (WISHLIST_COMMANDS[name]) {
+    return { name: WISHLIST_COMMANDS[name], isbns: parseIsbns(argument) };
+  }
   return { name: "unknown" };
+}
+
+/** ISBN-13s in a message, each once (the runner checks the check digits). */
+export function parseIsbns(text) {
+  return [...new Set((text || "").match(/(?<!\d)97[89]\d{10}(?!\d)/g) || [])];
 }
 
 /** Hour of the day in Berlin (handles summer/winter time). */
@@ -158,6 +174,17 @@ export async function handleUpdate(update, env, fetchFn = fetch) {
   if (command.name === "top") {
     inputs = { command: "top", count: String(command.count) };
     ack = `⏳ /top ${command.count} läuft, die Antwort kommt in 1–2 Minuten.`;
+  } else if (command.isbns) {
+    if (!command.isbns.length) {
+      await sendTelegram(
+        env,
+        `⚠️ /${command.name} ohne ISBN. Den Text bitte mit dem Lesezeichen auf der READO-Liste erzeugen.`,
+        fetchFn,
+      );
+      return "empty";
+    }
+    inputs = { command: command.name, target: command.isbns.join(" ") };
+    ack = `⏳ ${command.isbns.length} ISBNs empfangen, die Antwort kommt in 1–2 Minuten.`;
   } else if (command.name === "lauf") {
     workflow = env.DAILY_WORKFLOW || "daily.yml";
     inputs = {};

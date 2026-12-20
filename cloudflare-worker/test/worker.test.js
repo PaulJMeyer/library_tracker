@@ -90,6 +90,28 @@ test("/fehlend dispatches the command workflow", async () => {
   assert.match(calls[1].body.text, /\/fehlend läuft/);
 });
 
+test("/wunschliste and /wunschliste2 forward the ISBNs to the command workflow", async () => {
+  assert.deepEqual(parseCommand("/wunschliste2 9783442314508, 9783442314508 x 12345"), {
+    name: "wunschliste2",
+    isbns: ["9783442314508"],
+  });
+  const { fn, calls } = fakeFetch();
+  const text = "/wunschliste 9783442314508 9780141036144";
+  assert.equal(await handleUpdate(update(text), env, fn), "wunschliste");
+  assert.deepEqual(calls[0].body.inputs, {
+    command: "wunschliste",
+    target: "9783442314508 9780141036144",
+  });
+  assert.match(calls[1].body.text, /2 ISBNs empfangen/);
+});
+
+test("/wunschliste without ISBNs starts nothing", async () => {
+  const { fn, calls } = fakeFetch();
+  assert.equal(await handleUpdate(update("/wunschliste2"), env, fn), "empty");
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].body.text, /ohne ISBN/);
+});
+
 test("GitHub errors are reported in Telegram", async () => {
   const { fn, calls } = fakeFetch(401);
   assert.equal(await handleUpdate(update("/status"), env, fn), "error");

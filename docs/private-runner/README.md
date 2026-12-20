@@ -13,7 +13,8 @@ public.
    *Settings → Secrets and variables → Actions*:
    - `LIBRARY_USERNAME`
    - `LIBRARY_PASSWORD`
-   - `READO_PROFILE` (recommended; your READO user name, the last part of `https://reado.app/de/profile/<name>`. Every run reads the current list links from that public profile, so READO changing a list ID or deleting a list does not break the run.)
+   - READO no longer allows automated access, so leave the READO secrets below unset: the wishlists are sent to the bot with two bookmarklets (`/wunschliste`, `/wunschliste2`, see "Bot commands"); `daily.yml` restores them as `WISHLIST_FILE`/`SECOND_WISHLIST_FILE`. Only for a READO account that allows it:
+   - `READO_PROFILE` ( your READO user name, the last part of `https://reado.app/de/profile/<name>`. Every run reads the current list links from that public profile, so READO changing a list ID or deleting a list does not break the run.)
    - `READO_SECOND_PROFILE` (optional; user name of a second READO account, for example a partner's. Its wishlist is searched and put on the same Merkliste and gets its own Telegram section. The owner's name for the heading goes into `READO_SECOND_WISHLIST_NAME`, set directly in `daily.yml`.)
    - Fallback without a profile: `READO_WISHLIST_URL` (then required), `READO_SECOND_WISHLIST_URL`, `READO_TBR_URL`, `READO_READING_URL`, `READO_COMPLETED_URL`, `READO_ABANDONED_URL` (full public list URLs including `?source=profile&userId=...`). They are also used when the profile cannot be read. The finished lists (TBR/reading/completed/abandoned) are only read when `READO_FINISHED_LISTS: "1"` is set in `daily.yml`; by default only the wishlists are read, because a book that leaves a wishlist leaves the Merkliste anyway.
    - `OPENLIBRARY_CONTACT_EMAIL`
@@ -38,7 +39,7 @@ The workflow installs `library-tracker` from the public repository's
 
 `library-tracker sync --telegram` runs the whole pipeline:
 
-1. read the READO lists
+1. apply the wishlists sent to the bot (each on its own; READO itself only with READO secrets)
 2. resolve metadata for new books only (Open Library, Google Books, DNB editions)
 3. search the Bremen catalog: up to 15 not yet searched ISBNs per wishlist book and run. Every search is stored, so books with many editions are covered over several days. ISBNs without a hit are searched again after 30 days.
 4. read the library Merkliste
@@ -78,7 +79,7 @@ If sending fails or a step reports a warning, the workflow run is marked as fail
 
 ### Bot commands
 
-With the Cloudflare Worker, the bot answers `/status`, `/top N`, `/fehlend`, `/bestellen`, `/alt` and `/lauf` (see
+With the Cloudflare Worker, the bot answers `/status`, `/top N`, `/fehlend`, `/bestellen`, `/alt`, `/wunschliste`, `/wunschliste2` and `/lauf` (see
 [cloudflare-worker/README.md](../../cloudflare-worker/README.md)). The Worker starts
 `command.yml`, which installs library-tracker without Chromium, downloads the newest
 database artifact (read only, nothing is uploaded) and runs `library-tracker status --telegram`,
@@ -91,6 +92,10 @@ reservation), and for `/alt` `library-tracker unlisted-entries --telegram` and, 
 `library-tracker unlisted-remove <fingerprint> --confirm --telegram` (logs in as well; the job
 timeout is 30 minutes because it reads the whole Merkliste). Optional: `LIBRARY_PICKUP_BRANCH` (default `Zentralbibliothek`; also Gröpelingen,
 Huchting, Lesum, Osterholz, Vahr, Vegesack).
+For `/wunschliste` and `/wunschliste2` (sent with the bookmarklets) it runs
+`library-tracker wishlist-import <list> --isbns … --out lists/<list>.txt --telegram` and keeps
+the list as an artifact of its own (`wishlist`, `second-wishlist`, 90 days); `daily.yml`
+downloads the newest of each and applies it (`WISHLIST_FILE`, `SECOND_WISHLIST_FILE`).
 Set `READO_SECOND_WISHLIST_NAME` in `command.yml` to the same first name as in `daily.yml`,
 so `/fehlend` names the second wishlist's owner. If the workflow fails, it sends a short
 warning to the same chat.
